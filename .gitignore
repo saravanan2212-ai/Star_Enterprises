@@ -7,10 +7,18 @@ yarn-error.log*
 pnpm-debug.log*
 lerna-debug.log*
 
+# Dependencies & Build Output
 node_modules
 dist
 dist-ssr
+
+# Environment & Sensitive Files
+.env
+.env.*
+*.env
 *.local
+*.pem
+*.key
 
 # Editor directories and files
 .vscode/*
