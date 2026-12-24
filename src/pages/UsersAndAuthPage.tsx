@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Edit3, LogIn, Plus, Shield } from 'lucide-react';
+import { Edit3, Plus, Shield } from 'lucide-react';
 import { DataTable, type DataTableColumn } from '../components/DataTable';
 import { FormInput, FormSelect } from '../components/FormInput';
 import { Modal } from '../components/Modal';
@@ -23,7 +23,7 @@ const ALL_PERMISSIONS: Array<{ key: StaffPermissionKey; label: string }> = [
 ];
 
 export const UsersAndAuthPage: React.FC = () => {
-  const { state, currentUser, saveUserAction, loginAsUser } = useErp();
+  const { state, currentUser, saveUserAction } = useErp();
 
   const [modalOpen, setModalOpen] = useState(false);
   const [editingUser, setEditingUser] = useState<AppUser | null>(null);
@@ -70,13 +70,13 @@ export const UsersAndAuthPage: React.FC = () => {
     }));
   };
 
-  const handleSave = (e: React.FormEvent) => {
+  const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
     const payload: AppUser =
       form.role === 'Admin'
         ? { ...form, permissions: ALL_PERMISSIONS.map((p) => p.key) }
         : form;
-    const res = saveUserAction(payload);
+    const res = await saveUserAction(payload);
     if (res.ok) setModalOpen(false);
   };
 
@@ -134,16 +134,6 @@ export const UsersAndAuthPage: React.FC = () => {
       align: 'right',
       render: (u) => (
         <div className="inline-flex items-center gap-1.5">
-          {u.active && currentUser?.id !== u.id && (
-            <button
-              type="button"
-              onClick={() => loginAsUser(u.id)}
-              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md text-xs font-semibold bg-blue-50 text-blue-700 hover:bg-blue-100"
-            >
-              <LogIn className="w-3.5 h-3.5" />
-              Switch Role
-            </button>
-          )}
           <button
             type="button"
             onClick={() => openEditUser(u)}
@@ -159,15 +149,13 @@ export const UsersAndAuthPage: React.FC = () => {
 
   return (
     <div className="space-y-6">
-      <div className="bg-amber-50 border border-amber-200 rounded-xl p-4 flex items-start gap-3 text-xs text-amber-900">
-        <Shield className="w-5 h-5 text-amber-600 shrink-0 mt-0.5" />
+      <div className="bg-blue-50 border border-blue-200 rounded-xl p-4 flex items-start gap-3 text-xs text-blue-900">
+        <Shield className="w-5 h-5 text-blue-700 shrink-0 mt-0.5" />
         <div>
-          <p className="font-bold">Mock Authentication & Role-Based Access UI (Phase 1)</p>
+          <p className="font-bold">Supabase Role-Based Access Management</p>
           <p className="mt-0.5">
-            This interface demonstrates Admin & Staff role management and configurable module
-            permissions using mock local state. Production authentication and Row-Level Security
-            (RLS) will be enforced via <strong>Supabase Authentication + PostgreSQL</strong> in
-            Phase 2.
+            Permissions are enforced server-side via{' '}
+            <strong>Supabase Authentication + PostgreSQL Row-Level Security (RLS)</strong>.
           </p>
         </div>
       </div>
@@ -176,8 +164,7 @@ export const UsersAndAuthPage: React.FC = () => {
         <div>
           <h2 className="text-lg font-bold text-slate-900">Admin & Staff Management</h2>
           <p className="text-xs text-slate-500">
-            Configure staff access permissions or test role-based navigation via &ldquo;Switch
-            Role&rdquo;.
+            Configure staff access permissions synced across devices.
           </p>
         </div>
         <button

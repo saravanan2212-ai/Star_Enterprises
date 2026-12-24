@@ -1,9 +1,12 @@
 import React, { useState } from 'react';
 import { NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import {
+  AlertCircle,
   BarChart3,
   ChevronLeft,
   ChevronRight,
+  Cloud,
+  CloudOff,
   CreditCard,
   FilePlus2,
   FileSearch,
@@ -13,6 +16,7 @@ import {
   Menu,
   MoreHorizontal,
   Package,
+  RefreshCw,
   RotateCcw,
   Settings,
   Users,
@@ -22,6 +26,7 @@ import { BrandLogo } from '../components/BrandLogo';
 import { StatusBadge } from '../components/StatusBadge';
 import { ToastContainer } from '../components/ToastContainer';
 import { useErp } from '../context/ErpContext';
+import { loadSidebarCollapsedPref, saveSidebarCollapsedPref } from '../services/repository';
 import type { StaffPermissionKey } from '../types';
 
 interface NavItem {
@@ -46,10 +51,18 @@ const NAV_ITEMS: NavItem[] = [
 const MORE_ROUTES = ['/invoices', '/empty-returns', '/payments', '/reports', '/settings'];
 
 export const MainLayout: React.FC = () => {
-  const { state, currentUser, hasPermission, logout } = useErp();
+  const {
+    state,
+    currentUser,
+    cloudStatus,
+    cloudError,
+    syncNow,
+    hasPermission,
+    logout,
+  } = useErp();
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [moreSheetOpen, setMoreSheetOpen] = useState(false);
-  const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
+  const [sidebarCollapsed, setSidebarCollapsed] = useState(() => loadSidebarCollapsedPref());
   const location = useLocation();
   const navigate = useNavigate();
 
@@ -84,7 +97,13 @@ export const MainLayout: React.FC = () => {
           />
           <button
             type="button"
-            onClick={() => setSidebarCollapsed((prev) => !prev)}
+            onClick={() =>
+              setSidebarCollapsed((prev) => {
+                const next = !prev;
+                saveSidebarCollapsedPref(next);
+                return next;
+              })
+            }
             title={sidebarCollapsed ? 'Expand Sidebar' : 'Collapse Sidebar'}
             aria-label={sidebarCollapsed ? 'Expand Sidebar' : 'Collapse Sidebar'}
             className="p-2 rounded-lg text-slate-300 hover:bg-white/10 hover:text-white shrink-0"
@@ -217,9 +236,9 @@ export const MainLayout: React.FC = () => {
               )}
               <button
                 type="button"
-                onClick={() => {
+                onClick={async () => {
                   setMobileMenuOpen(false);
-                  logout();
+                  await logout();
                   navigate('/login');
                 }}
                 className="w-full flex items-center justify-center gap-2 py-2.5 min-h-[44px] rounded-xl bg-white/10 hover:bg-rose-600 text-xs font-semibold text-white"
@@ -286,9 +305,9 @@ export const MainLayout: React.FC = () => {
 
             <button
               type="button"
-              onClick={() => {
+              onClick={async () => {
                 setMoreSheetOpen(false);
-                logout();
+                await logout();
                 navigate('/login');
               }}
               className="w-full flex items-center justify-center gap-2 py-3 min-h-[44px] rounded-xl border border-rose-200 bg-rose-50 text-rose-700 text-sm font-semibold"
@@ -336,6 +355,35 @@ export const MainLayout: React.FC = () => {
           </div>
 
           <div className="flex items-center gap-2 shrink-0">
+            <button
+              type="button"
+              onClick={() => void syncNow()}
+              title={cloudError || 'Synchronize with Supabase'}
+              className={`hidden sm:inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-full text-xs font-semibold border ${
+                cloudStatus === 'connected'
+                  ? 'bg-emerald-50 text-emerald-700 border-emerald-200 hover:bg-emerald-100'
+                  : cloudStatus === 'syncing'
+                  ? 'bg-blue-50 text-blue-700 border-blue-200'
+                  : 'bg-rose-50 text-rose-700 border-rose-200 hover:bg-rose-100'
+              }`}
+            >
+              {cloudStatus === 'syncing' ? (
+                <RefreshCw className="w-3.5 h-3.5 animate-spin" />
+              ) : cloudStatus === 'offline' || cloudStatus === 'error' ? (
+                <CloudOff className="w-3.5 h-3.5" />
+              ) : (
+                <Cloud className="w-3.5 h-3.5" />
+              )}
+              <span>
+                {cloudStatus === 'connected'
+                  ? 'Synced'
+                  : cloudStatus === 'syncing'
+                  ? 'Syncing...'
+                  : cloudStatus === 'offline'
+                  ? 'Offline'
+                  : 'Sync Error'}
+              </span>
+            </button>
             {currentUser && (
               <span className="hidden sm:inline-flex">
                 <StatusBadge status={currentUser.role} />
@@ -353,6 +401,25 @@ export const MainLayout: React.FC = () => {
         </header>
 
         <main className="flex-1 p-3 sm:p-6 lg:p-8 pb-24 lg:pb-8 max-w-7xl w-full mx-auto bg-white">
+          {(cloudStatus === 'offline' || cloudStatus === 'error') && (
+            <div className="mb-4 p-3.5 rounded-xl bg-rose-50 border border-rose-200 text-xs sm:text-sm text-rose-800 flex flex-wrap items-center justify-between gap-3 no-print">
+              <div className="flex items-start gap-2">
+                <AlertCircle className="w-4 h-4 shrink-0 mt-0.5 text-rose-600" />
+                <span>
+                  <strong>Cloud Synchronization Issue: </strong>
+                  {cloudError || 'Unable to reach Supabase cloud backend.'}
+                </span>
+              </div>
+              <button
+                type="button"
+                onClick={() => void syncNow()}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-rose-700 hover:bg-rose-800 text-white text-xs font-semibold shrink-0"
+              >
+                <RefreshCw className="w-3.5 h-3.5" />
+                Retry Sync
+              </button>
+            </div>
+          )}
           <Outlet />
         </main>
       </div>

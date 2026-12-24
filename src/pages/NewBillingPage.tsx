@@ -265,10 +265,10 @@ export const NewBillingPage: React.FC = () => {
     }
   };
 
-  const handleQuickAddCustomer = (e: React.FormEvent) => {
+  const handleQuickAddCustomer = async (e: React.FormEvent) => {
     e.preventDefault();
     setQuickCustError('');
-    const res = addCustomerAction({
+    const res = await addCustomerAction({
       ...quickCust,
       state: state.settings.stateName,
       notes: 'Added during billing',
@@ -475,12 +475,12 @@ export const NewBillingPage: React.FC = () => {
     notes,
   ]);
 
-  const handleSaveBill = () => {
+  const handleSaveBill = async () => {
     if (isSaving) return;
     setIsSaving(true);
     setSubmitError('');
     try {
-      const res = createInvoiceAction(draftObject);
+      const res = await createInvoiceAction(draftObject);
       if (!res.ok) {
         setSubmitError(res.error);
         setConfirmSaveOpen(false);

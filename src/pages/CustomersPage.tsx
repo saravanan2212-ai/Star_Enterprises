@@ -101,18 +101,18 @@ export const CustomersPage: React.FC = () => {
     setFormModalOpen(true);
   };
 
-  const handleSave = (e: React.FormEvent) => {
+  const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
     setFormError('');
     if (editingCustomer) {
-      const res = editCustomerAction(editingCustomer.id, form);
+      const res = await editCustomerAction(editingCustomer.id, form);
       if (!res.ok) {
         setFormError(res.error);
         return;
       }
       setFormModalOpen(false);
     } else {
-      const res = addCustomerAction({ ...form, state: state.settings.stateName });
+      const res = await addCustomerAction({ ...form, state: state.settings.stateName });
       if (!res.ok) {
         setFormError(res.error);
         return;
@@ -777,9 +777,9 @@ export const CustomersPage: React.FC = () => {
       <ConfirmDialog
         open={Boolean(deleteTarget)}
         onClose={() => setDeleteTarget(null)}
-        onConfirm={() => {
+        onConfirm={async () => {
           if (!deleteTarget) return;
-          const res = deleteCustomerAction(deleteTarget.id);
+          const res = await deleteCustomerAction(deleteTarget.id);
           if (res.ok) {
             if (selectedCustomerId === deleteTarget.id) setSelectedCustomerId(null);
             setDeleteTarget(null);
@@ -796,9 +796,9 @@ export const CustomersPage: React.FC = () => {
       <ConfirmDialog
         open={Boolean(archiveTarget)}
         onClose={() => setArchiveTarget(null)}
-        onConfirm={() => {
+        onConfirm={async () => {
           if (!archiveTarget) return;
-          const res = archiveCustomerAction(
+          const res = await archiveCustomerAction(
             archiveTarget.customer.id,
             archiveTarget.archived
           );

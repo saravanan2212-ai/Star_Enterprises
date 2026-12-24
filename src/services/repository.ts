@@ -1,11 +1,12 @@
 import { createInitialDatabaseState } from '../data/mockDatabase';
+import { getSupabaseConfigError, isSupabaseConfigured } from '../lib/supabaseClient';
 import {
   CYLINDER_TYPES,
   type CylinderSizeCode,
   type DatabaseState,
 } from '../types';
 
-const STORAGE_KEY = 'star_enterprises_erp_mock_db_v2';
+const UI_PREF_SIDEBAR_KEY = 'star_enterprises_ui_sidebar_collapsed';
 
 function mapLegacyCapacityToSize(raw: {
   cylinderSize?: unknown;
@@ -25,9 +26,8 @@ function mapLegacyCapacityToSize(raw: {
 }
 
 /**
- * Safely migrates persisted data (or imported JSON backups) from legacy
- * capacity fields to the new Cylinder Type + Cylinder Size model without
- * losing any customer, invoice, payment, or cylinder history.
+ * Normalizes imported JSON backups or legacy localStorage payloads into the
+ * Cylinder Type + Cylinder Size model without losing any business history.
  */
 export function migrateDatabaseState(rawState: unknown): DatabaseState {
   const defaults = createInitialDatabaseState();
@@ -139,53 +139,31 @@ export function migrateDatabaseState(rawState: unknown): DatabaseState {
   };
 }
 
-/**
- * Repository abstraction designed so Supabase + PostgreSQL can replace
- * LocalMockRepository without rewriting UI components.
- */
-export interface ErpDataRepository {
-  loadState(): Promise<DatabaseState>;
-  saveState(state: DatabaseState): Promise<void>;
-  resetMockState(): Promise<DatabaseState>;
-  isMockMode: boolean;
-}
-
-class LocalMockRepository implements ErpDataRepository {
-  readonly isMockMode = true;
-
-  async loadState(): Promise<DatabaseState> {
-    try {
-      const raw = window.localStorage.getItem(STORAGE_KEY);
-      if (!raw) {
-        const initial = createInitialDatabaseState();
-        await this.saveState(initial);
-        return initial;
-      }
-      const parsed = JSON.parse(raw) as Record<string, unknown>;
-      if (!parsed.customers || !parsed.cylinders || !parsed.invoices || !parsed.settings) {
-        const initial = createInitialDatabaseState();
-        await this.saveState(initial);
-        return initial;
-      }
-      return migrateDatabaseState(parsed);
-    } catch {
-      return createInitialDatabaseState();
-    }
-  }
-
-  async saveState(state: DatabaseState): Promise<void> {
-    try {
-      window.localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
-    } catch {
-      // Ignore storage quota errors in mock mode
-    }
-  }
-
-  async resetMockState(): Promise<DatabaseState> {
-    const fresh = createInitialDatabaseState();
-    await this.saveState(fresh);
-    return fresh;
+/** Non-sensitive UI preference helpers only (never store business records in localStorage). */
+export function loadSidebarCollapsedPref(): boolean {
+  try {
+    return window.localStorage.getItem(UI_PREF_SIDEBAR_KEY) === '1';
+  } catch {
+    return false;
   }
 }
 
-export const erpRepository: ErpDataRepository = new LocalMockRepository();
+export function saveSidebarCollapsedPref(collapsed: boolean): void {
+  try {
+    window.localStorage.setItem(UI_PREF_SIDEBAR_KEY, collapsed ? '1' : '0');
+  } catch {
+    // Ignore storage access errors
+  }
+}
+
+export interface ErpCloudStatusSummary {
+  isCloudConfigured: boolean;
+  configError: string | null;
+}
+
+export function getErpCloudStatus(): ErpCloudStatusSummary {
+  return {
+    isCloudConfigured: isSupabaseConfigured(),
+    configError: getSupabaseConfigError(),
+  };
+}

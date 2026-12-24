@@ -22,6 +22,7 @@ import type {
   PaymentStatus,
   StaffPermissionKey,
 } from '../types';
+import { validateMobileNumber } from './adminAuthService.ts';
 import {
   formatCylinderSize,
   getNowTimestamp,
@@ -1435,6 +1436,13 @@ export function reversePayment(
   };
 }
 
+export interface VerifiedAdminMobileUpdate {
+  adminId: string;
+  newMobile: string;
+  verifiedByServer: boolean;
+  updatedAt?: string;
+}
+
 export function updateSettings(
   state: DatabaseState,
   nextSettings: AppSettings
@@ -1445,13 +1453,66 @@ export function updateSettings(
   if (!nextSettings.invoicePrefix.trim()) {
     return { ok: false, error: 'Invoice prefix cannot be empty.' };
   }
+  // Never allow client company/bill settings saves to bypass authenticated backend verification
+  const safeSettings: AppSettings = {
+    ...nextSettings,
+    adminProfile: {
+      ...nextSettings.adminProfile,
+      phone: state.settings.adminProfile.phone,
+    },
+  };
   return {
     ok: true,
     state: {
       ...state,
-      settings: nextSettings,
+      settings: safeSettings,
     },
-    data: nextSettings,
+    data: safeSettings,
+  };
+}
+
+export function applyVerifiedAdminMobileUpdate(
+  state: DatabaseState,
+  actor: AppUser | null,
+  update: VerifiedAdminMobileUpdate | null | undefined
+): ServiceResult<{ mobile: string }> {
+  if (!actor || actor.role !== 'Admin') {
+    return {
+      ok: false,
+      error: 'Unauthorized: only an authenticated Administrator can update the registered admin mobile.',
+    };
+  }
+  if (!update || update.verifiedByServer !== true || update.adminId !== actor.id) {
+    return {
+      ok: false,
+      error: 'Backend confirmation is required before updating the registered admin mobile number.',
+    };
+  }
+  const mobileCheck = validateMobileNumber(update.newMobile);
+  if (!mobileCheck.valid) {
+    return { ok: false, error: mobileCheck.error ?? 'Invalid mobile number.' };
+  }
+
+  const nextState: DatabaseState = {
+    ...state,
+    settings: {
+      ...state.settings,
+      adminProfile: {
+        ...state.settings.adminProfile,
+        phone: mobileCheck.normalized,
+      },
+    },
+    users: state.users.map((u) =>
+      u.id === actor.id && u.role === 'Admin'
+        ? { ...u, phone: mobileCheck.normalized }
+        : u
+    ),
+  };
+
+  return {
+    ok: true,
+    state: nextState,
+    data: { mobile: mobileCheck.normalized },
   };
 }
 
@@ -1462,17 +1523,36 @@ export function saveUser(
   if (!user.name.trim() || !user.username.trim()) {
     return { ok: false, error: 'Name and username are required.' };
   }
+  const cleanEmail = user.email.trim().toLowerCase();
+  if (!cleanEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
+    return { ok: false, error: 'A valid email address is required for Supabase user linking.' };
+  }
+  const existing = state.users.find((u) => u.id === user.id);
+  if (!existing && user.role === 'Admin') {
+    return { ok: false, error: 'Additional Administrator accounts cannot be created here.' };
+  }
   const dup = state.users.find(
     (u) => u.id !== user.id && u.username.toLowerCase() === user.username.trim().toLowerCase()
   );
   if (dup) {
     return { ok: false, error: `Username "${user.username}" is already taken.` };
   }
+  const dupEmail = state.users.find(
+    (u) => u.id !== user.id && u.email.trim().toLowerCase() === cleanEmail
+  );
+  if (dupEmail) {
+    return { ok: false, error: `Email "${cleanEmail}" is already assigned to another user.` };
+  }
 
-  const exists = state.users.some((u) => u.id === user.id);
-  const nextUsers = exists
-    ? state.users.map((u) => (u.id === user.id ? user : u))
-    : [...state.users, user];
+  // Preserve Admin's verified mobile and role so User Management cannot bypass security controls
+  const safeUser: AppUser =
+    existing && existing.role === 'Admin'
+      ? { ...user, email: cleanEmail, role: 'Admin', phone: existing.phone }
+      : { ...user, email: cleanEmail };
+
+  const nextUsers = existing
+    ? state.users.map((u) => (u.id === user.id ? safeUser : u))
+    : [...state.users, safeUser];
 
   return {
     ok: true,
@@ -1480,7 +1560,7 @@ export function saveUser(
       ...state,
       users: nextUsers,
     },
-    data: user,
+    data: safeUser,
   };
 }
 

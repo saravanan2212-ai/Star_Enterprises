@@ -111,11 +111,11 @@ export const CylindersPage: React.FC = () => {
     setModalOpen(true);
   };
 
-  const handleSave = (e: React.FormEvent) => {
+  const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
     setFormError('');
     if (editingCylinder) {
-      const res = editCylinderAction(editingCylinder.id, {
+      const res = await editCylinderAction(editingCylinder.id, {
         cylinderNumber: form.cylinderNumber,
         type: form.type,
         cylinderSize: form.cylinderSize,
@@ -127,7 +127,7 @@ export const CylindersPage: React.FC = () => {
       }
       setModalOpen(false);
     } else {
-      const res = addCylinderAction(form);
+      const res = await addCylinderAction(form);
       if (!res.ok) {
         setFormError(res.error);
         return;

@@ -1,15 +1,15 @@
 import React, { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Eye, EyeOff, Lock, ShieldCheck } from 'lucide-react';
+import { AlertCircle, Cloud, Eye, EyeOff, Lock, ShieldCheck } from 'lucide-react';
 import { BrandLogo } from '../components/BrandLogo';
 import { FormInput } from '../components/FormInput';
 import { useErp } from '../context/ErpContext';
 
 export const LoginPage: React.FC = () => {
-  const { state, loginWithCredentials } = useErp();
+  const { state, cloudConfigured, cloudStatus, cloudError, loginWithCredentials } = useErp();
   const navigate = useNavigate();
 
-  const [adminName, setAdminName] = useState('STAR ENTERPRISES');
+  const [identifier, setIdentifier] = useState('');
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const [submitting, setSubmitting] = useState(false);
@@ -20,9 +20,9 @@ export const LoginPage: React.FC = () => {
     setError('');
     setSubmitting(true);
     try {
-      const res = await loginWithCredentials(adminName, password);
+      const res = await loginWithCredentials(identifier, password);
       if (!res.ok) {
-        setError(res.error || 'Login failed');
+        setError(res.error || 'Sign in failed');
         return;
       }
       navigate('/');
@@ -47,10 +47,53 @@ export const LoginPage: React.FC = () => {
         </div>
 
         <div className="p-6 space-y-5">
-          <div className="flex items-center gap-2 text-sm font-bold text-[#0F2744]">
-            <ShieldCheck className="w-4 h-4 text-blue-700" />
-            <span>Administrator Sign In</span>
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex items-center gap-2 text-sm font-bold text-[#0F2744]">
+              <ShieldCheck className="w-4 h-4 text-blue-700" />
+              <span>Cloud Account Sign In</span>
+            </div>
+            <span
+              className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-semibold border ${
+                !cloudConfigured
+                  ? 'bg-amber-50 text-amber-700 border-amber-200'
+                  : cloudStatus === 'connected'
+                  ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                  : cloudStatus === 'syncing'
+                  ? 'bg-blue-50 text-blue-700 border-blue-200'
+                  : 'bg-rose-50 text-rose-700 border-rose-200'
+              }`}
+            >
+              <Cloud className="w-3 h-3" />
+              {!cloudConfigured
+                ? 'Setup Required'
+                : cloudStatus === 'connected'
+                ? 'Supabase Connected'
+                : cloudStatus === 'syncing'
+                ? 'Checking...'
+                : 'Supabase Unreachable'}
+            </span>
           </div>
+
+          {!cloudConfigured && (
+            <div className="p-3 rounded-lg bg-amber-50 border border-amber-200 text-xs text-amber-900 flex items-start gap-2">
+              <AlertCircle className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
+              <div>
+                <strong>Supabase Not Configured: </strong>
+                {cloudError ||
+                  'Set VITE_SUPABASE_URL and VITE_SUPABASE_ANON_KEY to connect your shared Supabase database.'}
+              </div>
+            </div>
+          )}
+
+          {cloudConfigured && (cloudStatus === 'error' || cloudStatus === 'offline') && cloudError && (
+            <div className="p-3 rounded-lg bg-amber-50 border border-amber-200 text-xs text-amber-900 flex items-start gap-2">
+              <AlertCircle className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
+              <div>
+                <strong>Connection Issue: </strong>
+                {cloudError}
+              </div>
+            </div>
+          )}
 
           {error && (
             <div className="p-3 rounded-lg bg-rose-50 border border-rose-200 text-xs text-rose-700 font-medium">
@@ -60,12 +103,13 @@ export const LoginPage: React.FC = () => {
 
           <form onSubmit={handleSubmit} className="space-y-4">
             <FormInput
-              label="Company / Admin Name"
+              label="Admin / Staff Email"
+              type="email"
               required
-              value={adminName}
-              onChange={(e) => setAdminName(e.target.value)}
-              placeholder="STAR ENTERPRISES"
-              autoComplete="username"
+              value={identifier}
+              onChange={(e) => setIdentifier(e.target.value)}
+              placeholder="admin@starenterprises.in"
+              autoComplete="email"
             />
 
             <div>
@@ -103,17 +147,16 @@ export const LoginPage: React.FC = () => {
 
             <button
               type="submit"
-              disabled={submitting}
+              disabled={submitting || !cloudConfigured}
               className="w-full inline-flex items-center justify-center gap-2 py-3 rounded-xl bg-[#0F2744] hover:bg-blue-800 text-white text-sm font-semibold transition-colors disabled:opacity-50"
             >
               <Lock className="w-4 h-4" />
-              {submitting ? 'Verifying...' : 'Sign In'}
+              {submitting ? 'Signing in...' : 'Sign In'}
             </button>
           </form>
 
           <p className="text-[11px] text-slate-500 text-center pt-2 border-t border-slate-100">
-            Development-only authentication mode. Configure Supabase Auth for production
-            deployment.
+            Secured by Supabase Authentication & PostgreSQL Row-Level Security (RLS).
           </p>
         </div>
       </div>

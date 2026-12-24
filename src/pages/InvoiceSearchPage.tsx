@@ -48,9 +48,9 @@ export const InvoiceSearchPage: React.FC = () => {
     [state.invoices, selectedInvoiceId]
   );
 
-  const handleReverseInvoice = () => {
+  const handleReverseInvoice = async () => {
     if (!selectedInvoice) return;
-    const res = reverseInvoiceAction(selectedInvoice.id, reverseReason);
+    const res = await reverseInvoiceAction(selectedInvoice.id, reverseReason);
     if (res.ok) {
       setReverseOpen(false);
       setReverseReason('');

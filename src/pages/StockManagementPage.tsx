@@ -161,11 +161,11 @@ export const StockManagementPage: React.FC = () => {
     setAddOpen(true);
   };
 
-  const handleSaveCylinder = (e: React.FormEvent) => {
+  const handleSaveCylinder = async (e: React.FormEvent) => {
     e.preventDefault();
     setAddError('');
     if (editingCylinder) {
-      const res = editCylinderAction(editingCylinder.id, {
+      const res = await editCylinderAction(editingCylinder.id, {
         cylinderNumber: cylForm.cylinderNumber,
         type: cylForm.type,
         cylinderSize: cylForm.cylinderSize,
@@ -177,7 +177,7 @@ export const StockManagementPage: React.FC = () => {
       }
       setAddOpen(false);
     } else {
-      const res = addCylinderAction(cylForm);
+      const res = await addCylinderAction(cylForm);
       if (!res.ok) {
         setAddError(res.error);
         return;
@@ -205,10 +205,10 @@ export const StockManagementPage: React.FC = () => {
     return state.cylinders.filter((c) => c.status !== 'Full – Issued to Customer');
   }, [state.cylinders, movementType]);
 
-  const handleStockMove = (e: React.FormEvent) => {
+  const handleStockMove = async (e: React.FormEvent) => {
     e.preventDefault();
     setStockError('');
-    const res = performStockMovementAction({
+    const res = await performStockMovementAction({
       cylinderNumbers,
       movementType,
       newStatus,
@@ -776,9 +776,9 @@ export const StockManagementPage: React.FC = () => {
       <ConfirmDialog
         open={Boolean(deleteTarget)}
         onClose={() => setDeleteTarget(null)}
-        onConfirm={() => {
+        onConfirm={async () => {
           if (!deleteTarget) return;
-          deleteCylinderAction(deleteTarget.id);
+          await deleteCylinderAction(deleteTarget.id);
           setDeleteTarget(null);
         }}
         title={`Delete Cylinder ${deleteTarget?.cylinderNumber || ''}?`}
@@ -803,9 +803,9 @@ export const StockManagementPage: React.FC = () => {
             </button>
             <button
               type="button"
-              onClick={() => {
+              onClick={async () => {
                 if (!correctTarget) return;
-                const res = adminCorrectCylinderStatusAction(
+                const res = await adminCorrectCylinderStatusAction(
                   correctTarget.id,
                   correctStatus,
                   correctReason

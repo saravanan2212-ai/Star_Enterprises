@@ -12,13 +12,15 @@ import {
   RotateCcw,
   Save,
   Shield,
+  ShieldCheck,
   Upload,
   Users,
   X,
 } from 'lucide-react';
+import { AdminSecuritySection } from '../components/AdminSecuritySection';
 import { BrandLogo } from '../components/BrandLogo';
 import { FormInput, FormSelect, FormTextarea } from '../components/FormInput';
-import { ConfirmDialog, Modal } from '../components/Modal';
+import { Modal } from '../components/Modal';
 import { StatusBadge } from '../components/StatusBadge';
 import { useErp } from '../context/ErpContext';
 import {
@@ -33,10 +35,9 @@ import {
   formatDateTimeDisplay,
   getTodayISO,
   makePriceKey,
-  sha256Hex,
 } from '../utils/formatters';
 
-type SettingsTab = 'company' | 'bill' | 'cylinder' | 'users' | 'backup';
+type SettingsTab = 'company' | 'bill' | 'cylinder' | 'users' | 'security' | 'backup';
 
 const STAFF_PERMISSIONS: Array<{ key: StaffPermissionKey; label: string; adminOnlyNote?: boolean }> = [
   { key: 'dashboard', label: 'Dashboard' },
@@ -60,18 +61,25 @@ export const SettingsPage: React.FC = () => {
     state,
     currentUser,
     hasPermission,
+    legacyInspection,
     updateSettingsAction,
+    updateAdminRegisteredMobile,
     saveUserAction,
     exportBackupAction,
     importBackupAction,
-    resetMockDatabase,
+    exportLegacyBackupJson,
+    migrateLegacyDataToCloud,
+    refreshLegacyInspection,
+    notify,
   } = useErp();
   const navigate = useNavigate();
 
   const [activeTab, setActiveTab] = useState<SettingsTab>('company');
   const [form, setForm] = useState<AppSettings>(() => structuredClone(state.settings));
   const [newType, setNewType] = useState('');
-  const [resetConfirmOpen, setResetConfirmOpen] = useState(false);
+  const [migratingLegacy, setMigratingLegacy] = useState(false);
+  const [legacyBackupExported, setLegacyBackupExported] = useState(false);
+  const [migrationMessage, setMigrationMessage] = useState<string | null>(null);
   const [backupError, setBackupError] = useState('');
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const logoInputRef = useRef<HTMLInputElement | null>(null);
@@ -79,7 +87,7 @@ export const SettingsPage: React.FC = () => {
   // User Management modal
   const [userModalOpen, setUserModalOpen] = useState(false);
   const [editingUser, setEditingUser] = useState<AppUser | null>(null);
-  const [staffPassword, setStaffPassword] = useState('');
+  const [userModalError, setUserModalError] = useState('');
   const [userForm, setUserForm] = useState<AppUser>({
     id: '',
     name: '',
@@ -92,9 +100,12 @@ export const SettingsPage: React.FC = () => {
     lastLogin: '',
   });
 
-  const handleSaveSettings = (e: React.FormEvent) => {
+  const handleSaveSettings = async (e: React.FormEvent) => {
     e.preventDefault();
-    updateSettingsAction(form);
+    await updateSettingsAction({
+      ...form,
+      adminProfile: state.settings.adminProfile,
+    });
   };
 
   const handleLogoUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -126,7 +137,7 @@ export const SettingsPage: React.FC = () => {
 
   const openAddStaff = () => {
     setEditingUser(null);
-    setStaffPassword('');
+    setUserModalError('');
     setUserForm({
       id: `USR-${Date.now()}`,
       name: '',
@@ -143,38 +154,45 @@ export const SettingsPage: React.FC = () => {
 
   const openEditStaff = (u: AppUser) => {
     setEditingUser(u);
-    setStaffPassword('');
+    setUserModalError('');
     setUserForm({ ...u, permissions: [...u.permissions] });
     setUserModalOpen(true);
   };
 
-  const toggleStaffActive = (u: AppUser) => {
-    saveUserAction({ ...u, active: !u.active });
+  const toggleStaffActive = async (u: AppUser) => {
+    await saveUserAction({ ...u, active: !u.active });
   };
 
   const handleSaveUser = async (e: React.FormEvent) => {
     e.preventDefault();
-    let passwordHash = userForm.devPasswordHash;
-    if (staffPassword.trim()) {
-      passwordHash = await sha256Hex(staffPassword.trim());
+    setUserModalError('');
+    const cleanEmail = userForm.email.trim().toLowerCase();
+    if (!cleanEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
+      setUserModalError('Enter a valid email address so this user can link with Supabase Auth.');
+      return;
     }
     const payload: AppUser =
       userForm.role === 'Admin'
         ? {
             ...userForm,
-            devPasswordHash: passwordHash,
+            email: cleanEmail,
             permissions: STAFF_PERMISSIONS.map((p) => p.key),
           }
         : {
             ...userForm,
-            devPasswordHash: passwordHash,
+            email: cleanEmail,
           };
-    const res = saveUserAction(payload);
-    if (res.ok) setUserModalOpen(false);
+    const res = await saveUserAction(payload);
+    if (!res.ok) {
+      setUserModalError(res.error);
+      return;
+    }
+    setUserModalOpen(false);
   };
 
   const handleExportBackup = () => {
     const json = exportBackupAction();
+    if (!json) return;
     const blob = new Blob([json], { type: 'application/json' });
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
@@ -191,9 +209,9 @@ export const SettingsPage: React.FC = () => {
     const file = e.target.files?.[0];
     if (!file) return;
     const reader = new FileReader();
-    reader.onload = () => {
+    reader.onload = async () => {
       if (typeof reader.result === 'string') {
-        const res = importBackupAction(reader.result);
+        const res = await importBackupAction(reader.result);
         if (!res.ok) setBackupError(res.error || 'Import failed.');
       }
     };
@@ -201,11 +219,41 @@ export const SettingsPage: React.FC = () => {
     e.target.value = '';
   };
 
+  const handleExportLegacyBackup = () => {
+    const json = exportLegacyBackupJson();
+    if (!json) return;
+    const blob = new Blob([json], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `star-enterprises-legacy-local-backup-${getTodayISO()}.json`;
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    URL.revokeObjectURL(url);
+    setLegacyBackupExported(true);
+  };
+
+  const handleMigrateLegacyToCloud = async () => {
+    setMigratingLegacy(true);
+    setMigrationMessage(null);
+    setBackupError('');
+    const res = await migrateLegacyDataToCloud();
+    setMigratingLegacy(false);
+    if (!res.ok) {
+      setBackupError(res.error || 'Migration failed.');
+      return;
+    }
+    setMigrationMessage(res.summary || 'Legacy data migrated safely to Supabase.');
+    refreshLegacyInspection();
+  };
+
   const TABS: Array<{ key: SettingsTab; label: string; icon: React.FC<{ className?: string }> }> = [
     { key: 'company', label: 'Company Information', icon: Building2 },
     { key: 'bill', label: 'Billing Settings', icon: FileText },
     { key: 'cylinder', label: 'Cylinder Types & Sizes', icon: Flame },
     { key: 'users', label: 'User Management', icon: Users },
+    { key: 'security', label: 'Admin Security', icon: ShieldCheck },
     { key: 'backup', label: 'Backup & Restore', icon: Database },
   ];
 
@@ -575,12 +623,12 @@ export const SettingsPage: React.FC = () => {
             </div>
           </div>
 
-          <div className="p-3.5 rounded-xl bg-amber-50 border border-amber-200 flex items-start gap-2.5 text-xs text-amber-900">
-            <Shield className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
+          <div className="p-3.5 rounded-xl bg-blue-50 border border-blue-200 flex items-start gap-2.5 text-xs text-blue-900">
+            <Shield className="w-4 h-4 text-blue-700 shrink-0 mt-0.5" />
             <span>
-              <strong>Security Note:</strong> Currently running in Phase 1 Demo Auth mode.
-              Admin-only operations must be enforced via server-side Supabase Authentication &
-              PostgreSQL Row-Level Security (RLS) when backend authentication is integrated.
+              <strong>Supabase Security Active:</strong> Permissions are enforced on the server via
+              Supabase Authentication & PostgreSQL Row-Level Security (RLS). Invite staff emails via
+              Supabase Auth so each device signs in with its own credentials.
             </span>
           </div>
 
@@ -660,7 +708,32 @@ export const SettingsPage: React.FC = () => {
         </div>
       )}
 
-      {/* TAB 5: BACKUP */}
+      {/* TAB 5: ADMIN SECURITY */}
+      {activeTab === 'security' && (
+        <AdminSecuritySection
+          adminId={currentUser?.id || 'USR-ADMIN'}
+          adminName={state.settings.adminProfile.name || state.settings.companyName || 'STAR ENTERPRISES'}
+          companyLogoUrl={state.settings.companyLogoUrl}
+          registeredMobile={
+            state.settings.adminProfile.phone ||
+            state.users.find((u) => u.role === 'Admin')?.phone ||
+            ''
+          }
+          isAdminRole={currentUser?.role === 'Admin'}
+          onMobileUpdated={(update) => {
+            const res = updateAdminRegisteredMobile(update);
+            if (res.ok) {
+              setForm((prev) => ({
+                ...prev,
+                adminProfile: { ...prev.adminProfile, phone: res.data.mobile },
+              }));
+            }
+          }}
+          onNotify={notify}
+        />
+      )}
+
+      {/* TAB 6: BACKUP */}
       {activeTab === 'backup' && (
         <div className="bg-white border border-slate-200 rounded-2xl p-6 space-y-6 shadow-xs">
           <div className="pb-4 border-b border-slate-200">
@@ -706,17 +779,77 @@ export const SettingsPage: React.FC = () => {
                   className="inline-flex items-center gap-2 px-5 py-3 rounded-xl bg-white border border-slate-300 hover:bg-slate-50 text-[#0F2744] text-sm font-semibold"
                 >
                   <Upload className="w-4 h-4" />
-                  Import Backup
+                  Import Backup to Cloud
                 </button>
+              </div>
 
-                <button
-                  type="button"
-                  onClick={() => setResetConfirmOpen(true)}
-                  className="inline-flex items-center gap-2 px-5 py-3 rounded-xl bg-rose-50 border border-rose-200 hover:bg-rose-100 text-rose-700 text-sm font-semibold"
-                >
-                  <RotateCcw className="w-4 h-4" />
-                  Clear Local Data
-                </button>
+              {/* Safe Legacy Browser Storage Inspection & Migration */}
+              <div className="p-4 rounded-xl bg-slate-50 border border-slate-200 space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <h3 className="text-sm font-bold text-[#0F2744]">
+                      Legacy Local Data Migration
+                    </h3>
+                    <p className="text-xs text-slate-600">
+                      Safely inspect genuine pre-cloud browser records, download a JSON backup
+                      first, and import into Supabase without duplicates or overwriting existing cloud data.
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={refreshLegacyInspection}
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-300 bg-white hover:bg-slate-100 text-xs font-semibold text-slate-700"
+                  >
+                    <RotateCcw className="w-3.5 h-3.5" />
+                    Re-scan Local
+                  </button>
+                </div>
+
+                {!legacyInspection.found || !legacyInspection.hasGenuineRecords ? (
+                  <p className="text-xs text-slate-500">
+                    No genuine legacy browser records found to migrate.
+                    {legacyInspection.demoExcludedCount > 0 &&
+                      ` (${legacyInspection.demoExcludedCount} demo/sample entries excluded automatically.)`}
+                  </p>
+                ) : (
+                  <div className="space-y-3">
+                    <div className="text-xs text-slate-700 font-medium">
+                      Found genuine local records: {legacyInspection.customerCount} customers,{' '}
+                      {legacyInspection.cylinderCount} cylinders, {legacyInspection.invoiceCount}{' '}
+                      invoices, {legacyInspection.paymentCount} payments,{' '}
+                      {legacyInspection.movementCount} movements
+                      {legacyInspection.demoExcludedCount > 0 &&
+                        ` (${legacyInspection.demoExcludedCount} demo records excluded)`}.
+                    </div>
+                    <div className="flex flex-wrap gap-2.5">
+                      <button
+                        type="button"
+                        onClick={handleExportLegacyBackup}
+                        className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-white border border-slate-300 hover:bg-slate-100 text-xs font-semibold text-[#0F2744]"
+                      >
+                        <Download className="w-3.5 h-3.5" />
+                        1. Export Pre-Migration Backup
+                      </button>
+                      <button
+                        type="button"
+                        disabled={!legacyBackupExported || migratingLegacy}
+                        onClick={handleMigrateLegacyToCloud}
+                        className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-semibold disabled:opacity-50"
+                      >
+                        <Upload className="w-3.5 h-3.5" />
+                        {migratingLegacy
+                          ? 'Migrating to Supabase...'
+                          : '2. Import Genuine Records to Supabase'}
+                      </button>
+                    </div>
+                  </div>
+                )}
+
+                {migrationMessage && (
+                  <div className="p-2.5 rounded-lg bg-emerald-50 border border-emerald-200 text-xs text-emerald-800 font-medium">
+                    {migrationMessage}
+                  </div>
+                )}
               </div>
             </>
           )}
@@ -791,12 +924,30 @@ export const SettingsPage: React.FC = () => {
         }
       >
         <form id="staff-user-form" onSubmit={handleSaveUser} className="space-y-4">
+          {userModalError && (
+            <div className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-xs text-rose-700 font-medium">
+              {userModalError}
+            </div>
+          )}
+
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <FormInput
               label="Staff Name"
               required
               value={userForm.name}
               onChange={(e) => setUserForm({ ...userForm, name: e.target.value })}
+            />
+            <FormInput
+              label="Login Email"
+              type="email"
+              required
+              value={userForm.email}
+              onChange={(e) => {
+                setUserForm({ ...userForm, email: e.target.value });
+                setUserModalError('');
+              }}
+              placeholder="staff@starenterprises.in"
+              hint="Must match the user's Supabase Authentication email"
             />
             <FormInput
               label="Login Username"
@@ -809,14 +960,12 @@ export const SettingsPage: React.FC = () => {
               value={userForm.phone}
               onChange={(e) => setUserForm({ ...userForm, phone: e.target.value })}
             />
-            <FormInput
-              label={editingUser ? 'New Password (Leave blank to keep)' : 'Login Password'}
-              type="password"
-              required={!editingUser}
-              value={staffPassword}
-              onChange={(e) => setStaffPassword(e.target.value)}
-              placeholder="Dev-only hashed password"
-            />
+          </div>
+
+          <div className="p-3 rounded-xl bg-blue-50 border border-blue-200 text-xs text-blue-900">
+            Create a matching account with this email and a password in{' '}
+            <strong>Supabase Dashboard → Authentication → Users</strong> (Auto Confirm User
+            enabled). The staff account will link automatically on first sign-in.
           </div>
 
           {userForm.role === 'Staff' && (
@@ -852,17 +1001,6 @@ export const SettingsPage: React.FC = () => {
         </form>
       </Modal>
 
-      <ConfirmDialog
-        open={resetConfirmOpen}
-        onClose={() => setResetConfirmOpen(false)}
-        onConfirm={async () => {
-          await resetMockDatabase();
-          setResetConfirmOpen(false);
-        }}
-        title="Clear Local Data?"
-        description="This clears all customers, bills, cylinders, and payments in your browser back to an empty starting state."
-        confirmLabel="Clear All Data"
-      />
-    </div>
+      </div>
   );
 };

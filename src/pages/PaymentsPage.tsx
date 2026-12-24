@@ -77,10 +77,10 @@ export const PaymentsPage: React.FC = () => {
     setPayNotes('');
   };
 
-  const handleSubmitPayment = (e: React.FormEvent) => {
+  const handleSubmitPayment = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!selectedInvoice) return;
-    const res = recordPaymentAction({
+    const res = await recordPaymentAction({
       invoiceId: selectedInvoice.id,
       amount: payAmount,
       paymentDate: payDate,
@@ -492,9 +492,9 @@ export const PaymentsPage: React.FC = () => {
       <ConfirmDialog
         open={Boolean(reverseTarget)}
         onClose={() => setReverseTarget(null)}
-        onConfirm={() => {
+        onConfirm={async () => {
           if (!reverseTarget) return;
-          const res = reversePaymentAction(reverseTarget.id, reverseReason);
+          const res = await reversePaymentAction(reverseTarget.id, reverseReason);
           if (res.ok) {
             setReverseTarget(null);
             setReverseReason('');
