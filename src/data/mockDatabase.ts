@@ -31,7 +31,7 @@ export const initialSettings: AppSettings = {
   invoicePrefix: 'SE-2026',
   invoiceFormat: 'Standard A4',
   gstDefaultEnabled: false,
-  defaultGstRate: 5,
+  defaultGstRate: 18,
   defaultGstMode: 'Intra-State (CGST + SGST)',
   defaultTransportFee: 0,
   lowStockThreshold: 5,

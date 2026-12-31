@@ -23,6 +23,9 @@ import type {
   StaffPermissionKey,
 } from '../types';
 import { validateMobileNumber } from './adminAuthService.ts';
+import { calculateGstBreakup, GST_RATE_PRESETS, type GstBreakup } from './gstUtils.ts';
+
+export { calculateGstBreakup, GST_RATE_PRESETS, type GstBreakup };
 import {
   formatCylinderSize,
   getNowTimestamp,
@@ -31,7 +34,7 @@ import {
   makePriceKey,
   normalizeCylinderNumber,
   round2,
-} from '../utils/formatters';
+} from '../utils/formatters.ts';
 
 export type ServiceResult<T> =
   | { ok: true; state: DatabaseState; data: T }
@@ -79,7 +82,7 @@ export function createCustomer(
     name: string;
     mobile: string;
     address: string;
-    type: CustomerType;
+    type?: CustomerType;
     notes: string;
     gstNumber?: string;
     state?: string;
@@ -89,11 +92,10 @@ export function createCustomer(
   const mobile = input.mobile.trim();
   const address = input.address.trim();
 
-  if (!name) return { ok: false, error: 'Customer name is required.' };
+  if (!name) return { ok: false, error: 'Please enter the customer name.' };
   if (!mobile || !/^\d{10}$/.test(mobile.replace(/\D/g, '').slice(-10))) {
-    return { ok: false, error: 'Valid 10-digit mobile number is required.' };
+    return { ok: false, error: 'Please enter a valid 10-digit mobile number.' };
   }
-  if (!address) return { ok: false, error: 'Customer address is required.' };
 
   const normalizedMobile = mobile.replace(/\D/g, '');
   const duplicateMobile = state.customers.find(
@@ -121,7 +123,7 @@ export function createCustomer(
     name,
     mobile,
     address,
-    type: input.type,
+    type: input.type || 'Domestic',
     registrationDate: getTodayISO(),
     notes: input.notes.trim(),
     gstNumber: input.gstNumber?.trim() || undefined,
@@ -150,9 +152,10 @@ export function updateCustomer(
   const nextMobile = (input.mobile ?? existing.mobile).trim();
   const nextAddress = (input.address ?? existing.address).trim();
 
-  if (!nextName) return { ok: false, error: 'Customer name cannot be empty.' };
-  if (!nextMobile) return { ok: false, error: 'Mobile number cannot be empty.' };
-  if (!nextAddress) return { ok: false, error: 'Address cannot be empty.' };
+  if (!nextName) return { ok: false, error: 'Please enter the customer name.' };
+  if (!nextMobile || !/^\d{10}$/.test(nextMobile.replace(/\D/g, '').slice(-10))) {
+    return { ok: false, error: 'Please enter a valid 10-digit mobile number.' };
+  }
 
   const dupMobile = state.customers.find(
     (c) => c.id !== customerId && c.mobile.replace(/\D/g, '') === nextMobile.replace(/\D/g, '')
@@ -616,6 +619,64 @@ export function getCustomerLedgerSummary(
   };
 }
 
+/**
+ * Computes the customer's unpaid credit balance prior to the given invoice.
+ * Works accurately for both unsaved preview bills and previously posted invoices.
+ */
+export function getCustomerPreviousPendingBeforeInvoice(
+  state: DatabaseState,
+  invoice: Invoice
+): number {
+  if (!invoice.customerId || invoice.customerId === '-') return 0;
+
+  if (invoice.id === 'PREVIEW') {
+    const ledger = getCustomerLedgerSummary(state, invoice.customerId);
+    return ledger?.outstandingCredit ?? 0;
+  }
+
+  const allCustomerPosted = state.invoices
+    .filter((i) => i.customerId === invoice.customerId && i.status === 'Posted')
+    .slice()
+    .sort((a, b) => {
+      const byDate = a.billDate.localeCompare(b.billDate);
+      if (byDate !== 0) return byDate;
+      const byCreated = a.createdAt.localeCompare(b.createdAt);
+      if (byCreated !== 0) return byCreated;
+      return a.id.localeCompare(b.id);
+    });
+
+  const targetIdx = allCustomerPosted.findIndex(
+    (i) => i.id === invoice.id && i.billNumber === invoice.billNumber
+  );
+  const priorInvoices =
+    targetIdx >= 0
+      ? allCustomerPosted.slice(0, targetIdx)
+      : allCustomerPosted.filter(
+          (i) =>
+            i.id !== invoice.id &&
+            (i.billDate < invoice.billDate ||
+              (i.billDate === invoice.billDate && i.createdAt < invoice.createdAt))
+        );
+
+  if (priorInvoices.length === 0) return 0;
+
+  const priorIds = new Set(priorInvoices.map((i) => i.id));
+  const priorPurchases = round2(priorInvoices.reduce((s, i) => s + i.grandTotal, 0));
+  const priorPayments = round2(
+    state.payments
+      .filter(
+        (p) =>
+          p.customerId === invoice.customerId &&
+          !p.reversed &&
+          priorIds.has(p.invoiceId) &&
+          p.paymentDate <= invoice.billDate
+      )
+      .reduce((s, p) => s + p.amount, 0)
+  );
+
+  return round2(Math.max(0, priorPurchases - priorPayments));
+}
+
 export interface CreateInvoiceDraft {
   billDate: string;
   customerId: string;
@@ -913,7 +974,7 @@ export function createInvoice(
   const allInCylinderNumbers = inLines.flatMap((l) => l.cylinderNumbers);
 
   const invoice: Invoice = {
-    id: `INV-${Date.now()}`,
+    id: `INV-${Date.now()}-${state.invoices.length + 1}`,
     billNumber,
     billDate: draft.billDate || getTodayISO(),
     createdAt: now,
@@ -1603,7 +1664,10 @@ export function computeDashboardMetrics(state: DatabaseState): DashboardMetrics 
   ).length;
 
   const postedInvoices = state.invoices.filter((i) => i.status === 'Posted');
-  const todaysInvoices = postedInvoices.filter((i) => i.billDate === today);
+  const livePostedInvoices = postedInvoices.filter(
+    (i) => !i.isHistorical && i.entrySource !== 'HISTORICAL_MANUAL'
+  );
+  const todaysInvoices = livePostedInvoices.filter((i) => i.billDate === today);
 
   const todaysBillsCount = todaysInvoices.length;
   const todaysSales = round2(todaysInvoices.reduce((s, i) => s + i.grandTotal, 0));
@@ -1647,7 +1711,7 @@ export function computeDashboardMetrics(state: DatabaseState): DashboardMetrics 
     .filter((item) => item.count < threshold)
     .sort((a, b) => a.count - b.count);
 
-  // Last 10 days sales series
+  // Last 10 days live sales series (exclude historical manual backfill)
   const dailySalesSeries: Array<{ date: string; label: string; sales: number; bills: number }> = [];
   for (let offset = 9; offset >= 0; offset--) {
     const d = new Date();
@@ -1656,7 +1720,7 @@ export function computeDashboardMetrics(state: DatabaseState): DashboardMetrics 
       d.getDate()
     ).padStart(2, '0')}`;
     const label = d.toLocaleDateString('en-IN', { day: '2-digit', month: 'short' });
-    const dayInvs = postedInvoices.filter((i) => i.billDate === iso);
+    const dayInvs = livePostedInvoices.filter((i) => i.billDate === iso);
     dailySalesSeries.push({
       date: iso,
       label,
@@ -1665,11 +1729,15 @@ export function computeDashboardMetrics(state: DatabaseState): DashboardMetrics 
     });
   }
 
-  const monthInvoices = postedInvoices.filter((i) =>
+  const monthInvoices = livePostedInvoices.filter((i) =>
     i.billDate.startsWith(currentMonthPrefix)
   );
   const monthPayments = state.payments.filter(
-    (p) => !p.reversed && p.paymentDate.startsWith(currentMonthPrefix)
+    (p) =>
+      !p.reversed &&
+      !p.isHistorical &&
+      p.entrySource !== 'HISTORICAL_MANUAL' &&
+      p.paymentDate.startsWith(currentMonthPrefix)
   );
 
   const monthLabel = new Date().toLocaleDateString('en-IN', {
@@ -1697,6 +1765,452 @@ export function computeDashboardMetrics(state: DatabaseState): DashboardMetrics 
       totalGst: round2(monthInvoices.reduce((s, i) => s + i.totalGstAmount, 0)),
       totalTransport: round2(monthInvoices.reduce((s, i) => s + i.transportFee, 0)),
       totalCollected: round2(monthPayments.reduce((s, p) => s + p.amount, 0)),
+    },
+  };
+}
+
+export interface HistoricalPaymentInput {
+  paymentDate: string;
+  amount: number;
+  paymentMode: PaymentRecordMode;
+  reference?: string;
+  notes?: string;
+}
+
+export interface HistoricalCustomerRecordDraft {
+  customerId?: string;
+  customer?: {
+    name: string;
+    mobile: string;
+    address: string;
+    type?: CustomerType;
+    registrationDate?: string;
+    notes?: string;
+    state?: string;
+  };
+  billNumber?: string;
+  billDate: string;
+  outLines: Array<{
+    cylinderType: CylinderType;
+    cylinderSize: CylinderSizeCode;
+    quantity: number;
+    pricePerCylinder: number;
+    cylinderNumbers: string[];
+  }>;
+  inLines: Array<{
+    cylinderType: CylinderType;
+    cylinderSize: CylinderSizeCode;
+    quantity: number;
+    cylinderNumbers: string[];
+  }>;
+  previousOutstandingSubtotal: number;
+  transportFee: number;
+  discount: number;
+  gstEnabled: boolean;
+  gstRate: number;
+  gstMode: GstMode;
+  previousPayments: HistoricalPaymentInput[];
+  notes?: string;
+}
+
+/**
+ * Validate and build a manually entered historical customer & previous-balance record.
+ * Historical entries are explicitly tagged (`isHistorical: true`, `entrySource: 'HISTORICAL_MANUAL'`),
+ * never silently overwrite existing cylinders/customers, and never increment live invoice sequences.
+ */
+export function createHistoricalCustomerRecord(
+  state: DatabaseState,
+  draft: HistoricalCustomerRecordDraft,
+  actorName: string
+): ServiceResult<{
+  customer: Customer;
+  invoice: Invoice;
+  payments: PaymentRecord[];
+  emptyBalances: EmptyBalanceLine[];
+  totalPreviousPendingEmpty: number;
+  totalCurrentPendingEmpty: number;
+}> {
+  let targetCustomer: Customer;
+  let nextCustomers = state.customers;
+
+  if (draft.customerId) {
+    const found = state.customers.find((c) => c.id === draft.customerId);
+    if (!found) return { ok: false, error: 'Selected customer was not found.' };
+    targetCustomer = found;
+  } else {
+    if (!draft.customer) {
+      return { ok: false, error: 'Customer details are required.' };
+    }
+    const cleanName = draft.customer.name.trim();
+    const cleanMobile = draft.customer.mobile.replace(/\D/g, '');
+    if (!cleanName) return { ok: false, error: 'Please enter the customer name.' };
+    if (cleanMobile.length < 10) {
+      return { ok: false, error: 'Please enter a valid 10-digit mobile number.' };
+    }
+    const dupMob = state.customers.find((c) => c.mobile.replace(/\D/g, '') === cleanMobile);
+    if (dupMob) {
+      return {
+        ok: false,
+        error: `This mobile number is already saved for "${dupMob.name}". Please select them from the customer list instead.`,
+      };
+    }
+
+    const seq = nextCustomers.length + 1;
+    let candidateId = `CUST-${String(1000 + seq)}`;
+    while (nextCustomers.some((c) => c.id === candidateId)) {
+      candidateId = `CUST-${Math.floor(1000 + Math.random() * 8999)}`;
+    }
+    targetCustomer = {
+      id: candidateId,
+      name: cleanName,
+      mobile: cleanMobile,
+      address: draft.customer.address.trim(),
+      type: draft.customer.type || 'Domestic',
+      registrationDate: draft.customer.registrationDate || draft.billDate || getTodayISO(),
+      notes: draft.customer.notes?.trim() || 'Manually entered historical customer',
+      state: draft.customer.state,
+      archived: false,
+    };
+    nextCustomers = [targetCustomer, ...nextCustomers];
+  }
+
+  if (!draft.billDate) {
+    return { ok: false, error: 'Historical invoice / record date is required.' };
+  }
+
+  const customBill = draft.billNumber?.trim().toUpperCase();
+  if (
+    customBill &&
+    state.invoices.some((i) => i.billNumber.toUpperCase() === customBill)
+  ) {
+    return {
+      ok: false,
+      error: `Bill Number "${customBill}" already exists. Enter a unique historical bill number or leave blank for auto-ID.`,
+    };
+  }
+
+  const seenSerials = new Set<string>();
+  const nextCylinders = [...state.cylinders];
+  const newMovements: CylinderMovement[] = [];
+  const nowTs = `${draft.billDate}T12:00:00`;
+
+  const outLines: InvoiceLineOut[] = [];
+  let computedOutSubtotal = 0;
+
+  for (let idx = 0; idx < draft.outLines.length; idx++) {
+    const l = draft.outLines[idx];
+    if (!l.cylinderType || !isValidCylinderSize(l.cylinderSize)) {
+      return { ok: false, error: `OUT line #${idx + 1}: Cylinder Type and Size are required.` };
+    }
+    if (l.quantity <= 0) {
+      return { ok: false, error: `OUT line #${idx + 1}: Quantity must be greater than 0.` };
+    }
+    const cleanNums = l.cylinderNumbers.map(normalizeCylinderNumber).filter(Boolean);
+    if (cleanNums.length > 0 && cleanNums.length !== l.quantity) {
+      return {
+        ok: false,
+        error: `OUT line #${idx + 1}: Entered ${cleanNums.length} cylinder number(s), expected ${l.quantity} (or leave serials empty for count-only historical entry).`,
+      };
+    }
+
+    for (const num of cleanNums) {
+      if (seenSerials.has(num)) {
+        return { ok: false, error: `Duplicate historical OUT cylinder number "${num}".` };
+      }
+      const existingCyl = nextCylinders.find(
+        (c) => normalizeCylinderNumber(c.cylinderNumber) === num
+      );
+      if (existingCyl) {
+        return {
+          ok: false,
+          error: `Cylinder "${num}" already exists in inventory (${existingCyl.type} ${formatCylinderSize(
+            existingCyl.cylinderSize
+          )} — ${existingCyl.status}). Existing cylinders cannot be overwritten silently.`,
+        };
+      }
+      seenSerials.add(num);
+      nextCylinders.unshift({
+        id: `CYL-${Date.now()}-${nextCylinders.length + 1}`,
+        cylinderNumber: num,
+        type: l.cylinderType,
+        cylinderSize: l.cylinderSize,
+        status: 'Full – Issued to Customer',
+        currentCustomerId: targetCustomer.id,
+        currentCustomerName: targetCustomer.name,
+        dateAdded: draft.billDate,
+        lastMovementDate: nowTs,
+        notes: 'Historical OUT entry',
+      });
+      newMovements.push({
+        id: `MOV-${Date.now()}-${newMovements.length + 1}`,
+        date: nowTs,
+        cylinderNumber: num,
+        cylinderType: l.cylinderType,
+        cylinderSize: l.cylinderSize,
+        previousStatus: 'Full – Available',
+        newStatus: 'Full – Issued to Customer',
+        movementType: 'Invoice Issue (Full OUT)',
+        referenceNumber: customBill || `HIST-${draft.billDate}`,
+        customerId: targetCustomer.id,
+        customerName: targetCustomer.name,
+        remarks: 'Historical manual OUT entry',
+        createdBy: actorName,
+        isHistorical: true,
+        entrySource: 'HISTORICAL_MANUAL',
+      });
+    }
+
+    const lineTotal = round2(l.quantity * Math.max(0, l.pricePerCylinder));
+    computedOutSubtotal = round2(computedOutSubtotal + lineTotal);
+    outLines.push({
+      id: `HIST-OL-${Date.now()}-${idx}`,
+      cylinderType: l.cylinderType,
+      cylinderSize: l.cylinderSize,
+      quantity: l.quantity,
+      pricePerCylinder: round2(Math.max(0, l.pricePerCylinder)),
+      cylinderNumbers: cleanNums,
+      lineTotal,
+    });
+  }
+
+  const inLines: InvoiceLineIn[] = [];
+  for (let idx = 0; idx < draft.inLines.length; idx++) {
+    const l = draft.inLines[idx];
+    if (!l.cylinderType || !isValidCylinderSize(l.cylinderSize)) {
+      return { ok: false, error: `IN line #${idx + 1}: Cylinder Type and Size are required.` };
+    }
+    if (l.quantity <= 0) {
+      return { ok: false, error: `IN line #${idx + 1}: Quantity must be greater than 0.` };
+    }
+    const cleanNums = l.cylinderNumbers.map(normalizeCylinderNumber).filter(Boolean);
+    if (cleanNums.length > 0 && cleanNums.length !== l.quantity) {
+      return {
+        ok: false,
+        error: `IN line #${idx + 1}: Entered ${cleanNums.length} cylinder number(s), expected ${l.quantity} (or leave serials empty for count-only historical entry).`,
+      };
+    }
+
+    for (const num of cleanNums) {
+      const existingIdx = nextCylinders.findIndex(
+        (c) => normalizeCylinderNumber(c.cylinderNumber) === num
+      );
+      if (existingIdx >= 0) {
+        const existing = nextCylinders[existingIdx];
+        if (existing.currentCustomerId !== targetCustomer.id) {
+          return {
+            ok: false,
+            error: `Cylinder "${num}" already exists under "${existing.status}" and cannot be overwritten silently.`,
+          };
+        }
+        nextCylinders[existingIdx] = {
+          ...existing,
+          status: 'Empty – Returned',
+          currentCustomerId: null,
+          currentCustomerName: null,
+          lastMovementDate: nowTs,
+        };
+      } else {
+        nextCylinders.unshift({
+          id: `CYL-${Date.now()}-${nextCylinders.length + 1}`,
+          cylinderNumber: num,
+          type: l.cylinderType,
+          cylinderSize: l.cylinderSize,
+          status: 'Empty – Returned',
+          currentCustomerId: null,
+          currentCustomerName: null,
+          dateAdded: draft.billDate,
+          lastMovementDate: nowTs,
+          notes: 'Historical IN return',
+        });
+      }
+      newMovements.push({
+        id: `MOV-${Date.now()}-${newMovements.length + 1}`,
+        date: nowTs,
+        cylinderNumber: num,
+        cylinderType: l.cylinderType,
+        cylinderSize: l.cylinderSize,
+        previousStatus: 'Full – Issued to Customer',
+        newStatus: 'Empty – Returned',
+        movementType: 'Invoice Return (Empty IN)',
+        referenceNumber: customBill || `HIST-${draft.billDate}`,
+        customerId: targetCustomer.id,
+        customerName: targetCustomer.name,
+        remarks: 'Historical manual IN return',
+        createdBy: actorName,
+        isHistorical: true,
+        entrySource: 'HISTORICAL_MANUAL',
+      });
+    }
+
+    inLines.push({
+      id: `HIST-IL-${Date.now()}-${idx}`,
+      cylinderType: l.cylinderType,
+      cylinderSize: l.cylinderSize,
+      quantity: l.quantity,
+      cylinderNumbers: cleanNums,
+    });
+  }
+
+  const subtotal = round2(
+    draft.previousOutstandingSubtotal > 0
+      ? draft.previousOutstandingSubtotal
+      : computedOutSubtotal
+  );
+
+  if (subtotal <= 0 && outLines.length === 0 && inLines.length === 0) {
+    return {
+      ok: false,
+      error:
+        'Please enter a Previous Pending Balance or at least 1 Empty Cylinder pending return.',
+    };
+  }
+
+  const gst = calculateGstBreakup({
+    subtotal,
+    transportFee: Math.max(0, draft.transportFee || 0),
+    otherCharges: 0,
+    discount: Math.max(0, draft.discount || 0),
+    gstEnabled: draft.gstEnabled,
+    gstRate: draft.gstRate,
+    gstMode: draft.gstMode,
+  });
+
+  const rawTotalPaid = round2(
+    draft.previousPayments.reduce((s, p) => s + Math.max(0, Number(p.amount) || 0), 0)
+  );
+  if (rawTotalPaid > gst.grandTotal) {
+    return {
+      ok: false,
+      error: `Total previous payments (${rawTotalPaid}) cannot exceed the historical total (${gst.grandTotal}).`,
+    };
+  }
+
+  const balanceDue = round2(Math.max(0, gst.grandTotal - rawTotalPaid));
+  const paymentStatus: PaymentStatus =
+    balanceDue === 0
+      ? 'Paid'
+      : rawTotalPaid > 0
+      ? 'Partially Paid'
+      : 'Unpaid / Credit';
+  const paymentMode: PaymentMode =
+    balanceDue === 0
+      ? rawTotalPaid > 0
+        ? 'Cash'
+        : 'Credit'
+      : rawTotalPaid > 0
+      ? 'Partial Payment'
+      : 'Credit';
+
+  const billNumber =
+    customBill || `HIST-${draft.billDate.replace(/-/g, '')}-${String(state.invoices.length + 1).padStart(3, '0')}`;
+  const invoiceId = `HIST-INV-${Date.now()}`;
+
+  const prevPendingMap = getCustomerPendingEmptyByKey(state.invoices, targetCustomer.id);
+  const touchedKeys = new Set<string>([
+    ...Object.keys(prevPendingMap).filter((k) => prevPendingMap[k] > 0),
+    ...outLines.map((l) => makePriceKey(l.cylinderType, l.cylinderSize)),
+    ...inLines.map((l) => makePriceKey(l.cylinderType, l.cylinderSize)),
+  ]);
+
+  const emptyBalances: EmptyBalanceLine[] = Array.from(touchedKeys).map((key) => {
+    const [cylinderType, sizeCode] = key.split('::');
+    const cylinderSize = sizeCode as CylinderSizeCode;
+    const previousPending = prevPendingMap[key] || 0;
+    const fullOutQty = outLines
+      .filter((l) => l.cylinderType === cylinderType && l.cylinderSize === cylinderSize)
+      .reduce((s, l) => s + l.quantity, 0);
+    const emptyInQty = inLines
+      .filter((l) => l.cylinderType === cylinderType && l.cylinderSize === cylinderSize)
+      .reduce((s, l) => s + l.quantity, 0);
+    return {
+      cylinderType,
+      cylinderSize,
+      previousPending,
+      fullOutQty,
+      emptyInQty,
+      currentPending: Math.max(0, previousPending + fullOutQty - emptyInQty),
+    };
+  });
+
+  const totalPreviousPendingEmpty = emptyBalances.reduce((s, b) => s + b.previousPending, 0);
+  const totalCurrentPendingEmpty = emptyBalances.reduce((s, b) => s + b.currentPending, 0);
+
+  const invoice: Invoice = {
+    id: invoiceId,
+    billNumber,
+    billDate: draft.billDate,
+    createdAt: `${draft.billDate}T00:00:00`,
+    customerId: targetCustomer.id,
+    customerName: targetCustomer.name,
+    customerMobile: targetCustomer.mobile,
+    customerAddress: targetCustomer.address,
+    customerType: targetCustomer.type,
+    outLines,
+    inLines,
+    allOutCylinderNumbers: outLines.flatMap((l) => l.cylinderNumbers),
+    allInCylinderNumbers: inLines.flatMap((l) => l.cylinderNumbers),
+    emptyBalances,
+    totalPreviousPendingEmpty,
+    totalCurrentPendingEmpty,
+    subtotal,
+    transportFee: round2(Math.max(0, draft.transportFee || 0)),
+    otherCharges: 0,
+    discount: round2(Math.max(0, draft.discount || 0)),
+    gstEnabled: draft.gstEnabled,
+    gstRate: draft.gstEnabled ? draft.gstRate : 0,
+    gstMode: draft.gstMode,
+    cgstAmount: gst.cgstAmount,
+    sgstAmount: gst.sgstAmount,
+    igstAmount: gst.igstAmount,
+    totalGstAmount: gst.totalGstAmount,
+    grandTotal: gst.grandTotal,
+    amountPaid: rawTotalPaid,
+    balanceDue,
+    paymentMode,
+    paymentStatus,
+    status: 'Posted',
+    notes: draft.notes?.trim() || 'Manually entered historical customer record',
+    createdBy: actorName,
+    isHistorical: true,
+    entrySource: 'HISTORICAL_MANUAL',
+  };
+
+  const payments: PaymentRecord[] = draft.previousPayments
+    .filter((p) => Number(p.amount) > 0)
+    .map((p, idx) => ({
+      id: `HIST-PAY-${Date.now()}-${idx}`,
+      receiptNumber: `HIST-RCPT-${String(state.payments.length + idx + 1).padStart(4, '0')}`,
+      invoiceId,
+      billNumber,
+      customerId: targetCustomer.id,
+      customerName: targetCustomer.name,
+      paymentDate: p.paymentDate || draft.billDate,
+      amount: round2(p.amount),
+      paymentMode: p.paymentMode || 'Cash',
+      reference: p.reference?.trim() || billNumber,
+      notes: p.notes?.trim() || 'Historical manual payment',
+      recordedBy: actorName,
+      isHistorical: true,
+      entrySource: 'HISTORICAL_MANUAL',
+    }));
+
+  return {
+    ok: true,
+    state: {
+      ...state,
+      customers: nextCustomers,
+      cylinders: nextCylinders,
+      movements: [...newMovements, ...state.movements],
+      invoices: [invoice, ...state.invoices],
+      payments: [...payments, ...state.payments],
+    },
+    data: {
+      customer: targetCustomer,
+      invoice,
+      payments,
+      emptyBalances,
+      totalPreviousPendingEmpty,
+      totalCurrentPendingEmpty,
     },
   };
 }

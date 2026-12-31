@@ -8,12 +8,21 @@ import { StatusBadge } from './StatusBadge';
 interface InvoicePreviewProps {
   invoice: Invoice;
   settings: AppSettings;
+  previousPendingAmount?: number;
   showActions?: boolean;
 }
+
+const formatHalfRate = (rate: number): string => {
+  const half = Math.round((rate / 2) * 100) / 100;
+  return Number.isInteger(half) ? String(half) : String(half);
+};
+
+const round2 = (n: number): number => Math.round((n + Number.EPSILON) * 100) / 100;
 
 export const InvoicePreview: React.FC<InvoicePreviewProps> = ({
   invoice,
   settings,
+  previousPendingAmount = 0,
   showActions = true,
 }) => {
   const handlePrint = () => {
@@ -21,9 +30,12 @@ export const InvoicePreview: React.FC<InvoicePreviewProps> = ({
   };
 
   const isCompact = settings.invoiceFormat === 'Compact Receipt';
+  const isHistorical = Boolean(invoice.isHistorical || invoice.entrySource === 'HISTORICAL_MANUAL');
+  const prevPendingCredit = round2(Math.max(0, previousPendingAmount));
+  const netPayableTotal = round2(prevPendingCredit + invoice.balanceDue);
 
   return (
-    <div className="space-y-4">
+    <div className="space-y-3 print:space-y-0">
       {showActions && (
         <div className="flex flex-wrap items-center justify-end gap-3 no-print">
           <button
@@ -32,7 +44,7 @@ export const InvoicePreview: React.FC<InvoicePreviewProps> = ({
             className="inline-flex items-center gap-2 px-5 py-2.5 text-sm font-semibold text-white bg-[#0F2744] hover:bg-blue-800 rounded-xl shadow-xs transition-colors"
           >
             <Printer className="w-4 h-4" />
-            Print Bill
+            Print Single-Page Bill (A4)
           </button>
           <button
             type="button"
@@ -46,45 +58,49 @@ export const InvoicePreview: React.FC<InvoicePreviewProps> = ({
       )}
 
       <div
-        className={`bg-white border border-slate-200 rounded-2xl shadow-xs print-container text-slate-900 mx-auto ${
-          isCompact ? 'max-w-xl p-5' : 'p-6 sm:p-8'
+        className={`bg-white border border-slate-200 rounded-2xl shadow-xs print-container a4-invoice-sheet text-slate-900 mx-auto ${
+          isCompact ? 'max-w-xl p-4 sm:p-5' : 'p-4 sm:p-6'
         }`}
       >
-        {/* Header with Original Company Logo */}
-        <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-4 pb-5 border-b-2 border-[#0F2744]">
-          <div className="space-y-2">
+        {/* Header with Official STAR ENTERPRISES Logo */}
+        <div className="flex flex-col sm:flex-row print:flex-row sm:items-start print:items-start justify-between gap-3 pb-3 print:pb-2 border-b-2 border-[#0F2744]">
+          <div className="space-y-1 print:space-y-0.5">
             <BrandLogo
               companyName={settings.companyName}
               logoUrl={settings.companyLogoUrl}
-              size="lg"
+              size="md"
             />
-            <div className="text-sm text-slate-600 space-y-0.5 max-w-md">
+            <div className="text-xs print:text-[10px] text-slate-600 space-y-0.5 max-w-md leading-snug">
               <p>{settings.companyAddress}</p>
               <p>
                 Phone: <span className="font-semibold text-slate-800">{settings.contactNumber}</span>
+                {settings.gstin && (
+                  <>
+                    {' '}• GSTIN:{' '}
+                    <span className="font-mono font-semibold text-slate-800">{settings.gstin}</span>
+                  </>
+                )}
               </p>
-              {settings.gstin && (
-                <p>
-                  GSTIN: <span className="font-mono font-semibold">{settings.gstin}</span>
-                </p>
-              )}
             </div>
           </div>
 
-          <div className="sm:text-right space-y-1.5">
-            <div className="inline-block px-3 py-1 rounded-md bg-[#0F2744] text-white text-xs font-bold uppercase tracking-wider">
-              {invoice.gstEnabled ? 'Tax Invoice' : 'Cylinder Bill'}
+          <div className="sm:text-right print:text-right space-y-1 print:space-y-0.5">
+            <div className="flex sm:justify-end print:justify-end items-center gap-1.5 flex-wrap">
+              <span className="inline-block px-2.5 py-0.5 rounded bg-[#0F2744] text-white text-[11px] font-bold uppercase tracking-wider">
+                {invoice.gstEnabled ? 'Tax Invoice' : 'Cylinder Bill'}
+              </span>
+              {isHistorical && <StatusBadge status="Historical Record" />}
             </div>
-            <div className="text-xl font-extrabold font-mono text-[#0F2744]">
+            <div className="text-lg print:text-base font-extrabold font-mono text-[#0F2744]">
               {invoice.billNumber}
             </div>
-            <div className="text-sm text-slate-600">
+            <div className="text-xs print:text-[10px] text-slate-600">
               Date:{' '}
               <span className="font-semibold text-slate-900">
                 {formatDateDisplay(invoice.billDate)}
               </span>
             </div>
-            <div className="flex sm:justify-end gap-2 pt-1">
+            <div className="flex sm:justify-end print:justify-end gap-1.5 pt-0.5">
               <StatusBadge status={invoice.paymentStatus} />
               {invoice.status === 'Cancelled / Reversed' && (
                 <StatusBadge status={invoice.status} />
@@ -94,41 +110,54 @@ export const InvoicePreview: React.FC<InvoicePreviewProps> = ({
         </div>
 
         {invoice.status === 'Cancelled / Reversed' && (
-          <div className="mt-4 p-3 rounded-xl bg-rose-50 border border-rose-200 text-sm text-rose-800">
+          <div className="mt-2 p-2 rounded-lg bg-rose-50 border border-rose-200 text-xs text-rose-800">
             <strong>CANCELLED / REVERSED:</strong> {invoice.reversalReason || 'Bill reversed.'}
           </div>
         )}
 
-        {/* Customer Info */}
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 py-4 border-b border-slate-200 text-sm">
-          <div className="bg-slate-50 rounded-xl p-4 border border-slate-200">
-            <div className="text-xs font-bold uppercase tracking-wider text-slate-500 mb-1">
+        {/* Customer Details & Account Overview */}
+        <div className="grid grid-cols-1 sm:grid-cols-2 print:grid-cols-2 gap-3 print:gap-2 py-3 print:py-1.5 border-b border-slate-200 text-xs">
+          <div className="bg-slate-50 rounded-xl print:rounded-lg p-3 print:p-2 border border-slate-200 space-y-0.5">
+            <div className="text-[10px] font-bold uppercase tracking-wider text-slate-500">
               Customer Details
             </div>
-            <div className="text-base font-bold text-slate-900">{invoice.customerName}</div>
-            <div className="text-slate-600 mt-0.5">
-              ID: <span className="font-mono font-semibold">{invoice.customerId}</span> •{' '}
-              {invoice.customerType}
+            <div className="text-sm print:text-xs font-bold text-slate-900">
+              {invoice.customerName}
             </div>
-            <div className="text-slate-600 mt-0.5">Mobile: {invoice.customerMobile}</div>
-            <div className="text-slate-600 mt-0.5">{invoice.customerAddress}</div>
+            <div className="text-slate-700">
+              ID: <span className="font-mono font-semibold">{invoice.customerId}</span> • Ph:{' '}
+              <span className="font-semibold">{invoice.customerMobile}</span>
+            </div>
+            {invoice.customerAddress && (
+              <div className="text-slate-600 leading-snug break-words">
+                {invoice.customerAddress}
+              </div>
+            )}
           </div>
 
-          <div className="bg-slate-50 rounded-xl p-4 border border-slate-200 space-y-1.5">
-            <div className="text-xs font-bold uppercase tracking-wider text-slate-500 mb-1">
-              Payment Info
+          <div className="bg-slate-50 rounded-xl print:rounded-lg p-3 print:p-2 border border-slate-200 space-y-1 print:space-y-0.5">
+            <div className="text-[10px] font-bold uppercase tracking-wider text-slate-500">
+              Bill &amp; Pending Status
             </div>
-            <div className="flex justify-between">
+            <div className="flex justify-between gap-2">
               <span className="text-slate-600">Payment Mode:</span>
               <span className="font-semibold text-slate-900">{invoice.paymentMode}</span>
             </div>
-            <div className="flex justify-between">
+            <div className="flex justify-between gap-2">
               <span className="text-slate-600">GST Applied:</span>
               <span className="font-semibold text-slate-900">
-                {invoice.gstEnabled ? `Yes (${invoice.gstRate}%)` : 'No'}
+                {invoice.gstEnabled
+                  ? `${invoice.gstRate}% (${
+                      invoice.gstMode === 'Inter-State (IGST)' ? 'IGST' : 'CGST + SGST'
+                    })`
+                  : 'No GST'}
               </span>
             </div>
-            <div className="flex justify-between">
+            <div className="flex justify-between gap-2">
+              <span className="text-blue-700 font-semibold">Previous Pending (Amount):</span>
+              <span className="font-bold text-blue-700">{formatCurrency(prevPendingCredit)}</span>
+            </div>
+            <div className="flex justify-between gap-2">
               <span className="text-slate-600">Empty Pending After Bill:</span>
               <span className="font-bold text-amber-700">
                 {invoice.totalCurrentPendingEmpty} Cylinder(s)
@@ -137,43 +166,67 @@ export const InvoicePreview: React.FC<InvoicePreviewProps> = ({
           </div>
         </div>
 
-        {/* FULL CYLINDERS OUT */}
-        <div className="mt-5">
-          <h4 className="text-sm font-bold text-[#0F2744] mb-2">
-            OUT — Full Cylinders Given to Customer
-          </h4>
+        {/* 1. OUT – Full Cylinders Given To Customer (Minimal neutral frame, GREEN heading & numbers) */}
+        <div className="mt-3 print:mt-2">
+          <div className="flex items-center justify-between px-0.5 pb-1 print:pb-0.5">
+            <h4 className="text-xs print:text-[10.5px] font-bold tracking-wide text-emerald-700">
+              OUT – Full Cylinders Given To Customer
+            </h4>
+            <span className="text-[11px] print:text-[9.5px] font-semibold text-slate-600">
+              Total Qty: {invoice.outLines.reduce((s, l) => s + l.quantity, 0)}
+            </span>
+          </div>
           {invoice.outLines.length === 0 ? (
-            <p className="text-sm text-slate-500 italic py-1">No full cylinders given.</p>
+            <div className="border border-slate-200 rounded-lg px-3 py-1.5 text-xs text-slate-500 italic bg-white">
+              No full cylinders given on this bill.
+            </div>
           ) : (
-            <div className="overflow-x-auto border border-slate-200 rounded-xl">
-              <table className="w-full text-sm text-left border-collapse">
-                <thead className="bg-slate-100 text-slate-700">
+            <div className="overflow-x-auto border border-slate-200 rounded-lg bg-white">
+              <table className="w-full text-xs text-left border-collapse">
+                <thead className="bg-slate-50 text-slate-700 border-b border-slate-200">
                   <tr>
-                    <th className="px-3.5 py-2.5 font-bold">Cylinder Type</th>
-                    <th className="px-3.5 py-2.5 font-bold">Cylinder Size</th>
-                    <th className="px-3.5 py-2.5 font-bold">OUT Cylinder Numbers</th>
-                    <th className="px-3.5 py-2.5 font-bold text-right">Qty</th>
-                    <th className="px-3.5 py-2.5 font-bold text-right">Price</th>
-                    <th className="px-3.5 py-2.5 font-bold text-right">Total</th>
+                    <th className="px-2.5 py-1.5 font-bold">Cylinder Type</th>
+                    <th className="px-2.5 py-1.5 font-bold">Size</th>
+                    <th className="px-2.5 py-1.5 font-bold">OUT Cylinder Numbers</th>
+                    <th className="px-2.5 py-1.5 font-bold text-right">Qty</th>
+                    <th className="px-2.5 py-1.5 font-bold text-right">Rate</th>
+                    <th className="px-2.5 py-1.5 font-bold text-right">Total</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-200">
                   {invoice.outLines.map((line) => (
                     <tr key={line.id}>
-                      <td className="px-3.5 py-2.5 font-semibold text-slate-900 whitespace-nowrap">
+                      <td className="px-2.5 py-1.5 font-semibold text-slate-900 whitespace-nowrap">
                         {line.cylinderType}
                       </td>
-                      <td className="px-3.5 py-2.5 font-medium text-slate-700 whitespace-nowrap">
+                      <td className="px-2.5 py-1.5 font-medium text-slate-700 whitespace-nowrap">
                         {formatCylinderSize(line.cylinderSize)}
                       </td>
-                      <td className="px-3.5 py-2.5 font-mono text-blue-800 font-semibold">
-                        {line.cylinderNumbers.join(', ')}
+                      <td className="px-2.5 py-1.5">
+                        {line.cylinderNumbers.length > 0 ? (
+                          <div className="flex flex-wrap gap-1">
+                            {line.cylinderNumbers.map((num) => (
+                              <span
+                                key={num}
+                                className="inline-block px-1.5 py-0.5 print:py-0 rounded bg-slate-50 border border-slate-200 font-mono text-[11px] print:text-[9.5px] font-bold text-emerald-700"
+                              >
+                                {num}
+                              </span>
+                            ))}
+                          </div>
+                        ) : (
+                          <span className="text-emerald-700 font-medium italic">
+                            Opening / count entry ({line.quantity})
+                          </span>
+                        )}
                       </td>
-                      <td className="px-3.5 py-2.5 text-right font-semibold">{line.quantity}</td>
-                      <td className="px-3.5 py-2.5 text-right">
+                      <td className="px-2.5 py-1.5 text-right font-bold text-emerald-700">
+                        {line.quantity}
+                      </td>
+                      <td className="px-2.5 py-1.5 text-right whitespace-nowrap">
                         {formatCurrency(line.pricePerCylinder)}
                       </td>
-                      <td className="px-3.5 py-2.5 text-right font-bold text-slate-900">
+                      <td className="px-2.5 py-1.5 text-right font-bold text-slate-900 whitespace-nowrap">
                         {formatCurrency(line.lineTotal)}
                       </td>
                     </tr>
@@ -184,39 +237,59 @@ export const InvoicePreview: React.FC<InvoicePreviewProps> = ({
           )}
         </div>
 
-        {/* EMPTY CYLINDERS IN */}
-        <div className="mt-5">
-          <h4 className="text-sm font-bold text-emerald-800 mb-2">
-            IN — Empty Cylinders Received from Customer
-          </h4>
+        {/* 2. IN – Empty Cylinders Received From Customers (Minimal neutral frame, RED heading & numbers) */}
+        <div className="mt-3 print:mt-2">
+          <div className="flex items-center justify-between px-0.5 pb-1 print:pb-0.5">
+            <h4 className="text-xs print:text-[10.5px] font-bold tracking-wide text-rose-700">
+              IN – Empty Cylinders Received From Customers
+            </h4>
+            <span className="text-[11px] print:text-[9.5px] font-semibold text-slate-600">
+              Total Qty: {invoice.inLines.reduce((s, l) => s + l.quantity, 0)}
+            </span>
+          </div>
           {invoice.inLines.length === 0 ? (
-            <p className="text-sm text-slate-500 italic py-1">
+            <div className="border border-slate-200 rounded-lg px-3 py-1.5 text-xs text-slate-500 italic bg-white">
               No empty cylinders returned on this bill.
-            </p>
+            </div>
           ) : (
-            <div className="overflow-x-auto border border-emerald-200 rounded-xl bg-emerald-50/30">
-              <table className="w-full text-sm text-left border-collapse">
-                <thead className="bg-emerald-50 text-emerald-900">
+            <div className="overflow-x-auto border border-slate-200 rounded-lg bg-white">
+              <table className="w-full text-xs text-left border-collapse">
+                <thead className="bg-slate-50 text-slate-700 border-b border-slate-200">
                   <tr>
-                    <th className="px-3.5 py-2.5 font-bold">Cylinder Type</th>
-                    <th className="px-3.5 py-2.5 font-bold">Cylinder Size</th>
-                    <th className="px-3.5 py-2.5 font-bold">IN Cylinder Numbers</th>
-                    <th className="px-3.5 py-2.5 font-bold text-right">Returned Qty</th>
+                    <th className="px-2.5 py-1.5 font-bold">Cylinder Type</th>
+                    <th className="px-2.5 py-1.5 font-bold">Size</th>
+                    <th className="px-2.5 py-1.5 font-bold">IN Cylinder Numbers</th>
+                    <th className="px-2.5 py-1.5 font-bold text-right">Returned Qty</th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-emerald-100">
+                <tbody className="divide-y divide-slate-200">
                   {invoice.inLines.map((line) => (
                     <tr key={line.id}>
-                      <td className="px-3.5 py-2.5 font-semibold text-slate-900 whitespace-nowrap">
+                      <td className="px-2.5 py-1.5 font-semibold text-slate-900 whitespace-nowrap">
                         {line.cylinderType}
                       </td>
-                      <td className="px-3.5 py-2.5 font-medium text-slate-700 whitespace-nowrap">
+                      <td className="px-2.5 py-1.5 font-medium text-slate-700 whitespace-nowrap">
                         {formatCylinderSize(line.cylinderSize)}
                       </td>
-                      <td className="px-3.5 py-2.5 font-mono text-emerald-800 font-semibold">
-                        {line.cylinderNumbers.join(', ')}
+                      <td className="px-2.5 py-1.5">
+                        {line.cylinderNumbers.length > 0 ? (
+                          <div className="flex flex-wrap gap-1">
+                            {line.cylinderNumbers.map((num) => (
+                              <span
+                                key={num}
+                                className="inline-block px-1.5 py-0.5 print:py-0 rounded bg-slate-50 border border-slate-200 font-mono text-[11px] print:text-[9.5px] font-bold text-rose-700"
+                              >
+                                {num}
+                              </span>
+                            ))}
+                          </div>
+                        ) : (
+                          <span className="text-rose-700 font-medium italic">
+                            Count entry ({line.quantity})
+                          </span>
+                        )}
                       </td>
-                      <td className="px-3.5 py-2.5 text-right font-bold text-emerald-800">
+                      <td className="px-2.5 py-1.5 text-right font-bold text-rose-700">
                         {line.quantity}
                       </td>
                     </tr>
@@ -227,63 +300,89 @@ export const InvoicePreview: React.FC<InvoicePreviewProps> = ({
           )}
         </div>
 
-        {/* EMPTY PENDING SUMMARY */}
-        <div className="mt-5">
-          <h4 className="text-sm font-bold text-slate-800 mb-2">
-            Empty Cylinder Balance
-          </h4>
-          <div className="overflow-x-auto border border-slate-200 rounded-xl">
-            <table className="w-full text-sm text-left border-collapse">
-              <thead className="bg-slate-50 text-slate-600">
-                <tr>
-                  <th className="px-3.5 py-2 font-bold">Cylinder Type & Size</th>
-                  <th className="px-3.5 py-2 font-bold text-right">Previous Pending</th>
-                  <th className="px-3.5 py-2 font-bold text-right">+ Full OUT</th>
-                  <th className="px-3.5 py-2 font-bold text-right">- Empty IN</th>
-                  <th className="px-3.5 py-2 font-bold text-right">Current Pending</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-200">
-                {invoice.emptyBalances.map((bal) => (
-                  <tr key={`${bal.cylinderType}-${bal.cylinderSize}`}>
-                    <td className="px-3.5 py-2 font-medium">
-                      {bal.cylinderType} — {formatCylinderSize(bal.cylinderSize)}
-                    </td>
-                    <td className="px-3.5 py-2 text-right">{bal.previousPending}</td>
-                    <td className="px-3.5 py-2 text-right text-blue-700 font-semibold">
-                      +{bal.fullOutQty}
-                    </td>
-                    <td className="px-3.5 py-2 text-right text-emerald-700 font-semibold">
-                      -{bal.emptyInQty}
-                    </td>
-                    <td className="px-3.5 py-2 text-right font-bold text-[#0F2744]">
-                      {bal.currentPending}
-                    </td>
+        {/* EMPTY CYLINDER BALANCE SUMMARY */}
+        {invoice.emptyBalances.length > 0 && (
+          <div className="mt-3 print:mt-2">
+            <h4 className="text-[11px] print:text-[10px] font-bold uppercase tracking-wide text-slate-800 mb-1 print:mb-0.5">
+              Empty Cylinder Balance Summary
+            </h4>
+            <div className="overflow-x-auto border border-slate-200 rounded-lg">
+              <table className="w-full text-xs text-left border-collapse">
+                <thead className="bg-slate-50 text-slate-700">
+                  <tr>
+                    <th className="px-2.5 py-1.5 font-bold">Cylinder Type &amp; Size</th>
+                    <th className="px-2.5 py-1.5 font-bold text-right text-blue-700">
+                      Previous Pending
+                    </th>
+                    <th className="px-2.5 py-1.5 font-bold text-right text-emerald-700">
+                      + Full OUT
+                    </th>
+                    <th className="px-2.5 py-1.5 font-bold text-right text-rose-700">
+                      - Empty IN
+                    </th>
+                    <th className="px-2.5 py-1.5 font-bold text-right text-[#0F2744]">
+                      Current Pending
+                    </th>
                   </tr>
-                ))}
-              </tbody>
-            </table>
+                </thead>
+                <tbody className="divide-y divide-slate-200">
+                  {invoice.emptyBalances.map((bal) => (
+                    <tr key={`${bal.cylinderType}-${bal.cylinderSize}`}>
+                      <td className="px-2.5 py-1.5 font-medium">
+                        {bal.cylinderType} — {formatCylinderSize(bal.cylinderSize)}
+                      </td>
+                      <td className="px-2.5 py-1.5 text-right font-bold text-blue-700">
+                        {bal.previousPending}
+                      </td>
+                      <td className="px-2.5 py-1.5 text-right text-emerald-700 font-semibold">
+                        +{bal.fullOutQty}
+                      </td>
+                      <td className="px-2.5 py-1.5 text-right text-rose-700 font-semibold">
+                        -{bal.emptyInQty}
+                      </td>
+                      <td className="px-2.5 py-1.5 text-right font-extrabold text-[#0F2744]">
+                        {bal.currentPending}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
           </div>
-        </div>
+        )}
 
-        {/* TOTALS */}
-        <div className="mt-6 grid grid-cols-1 sm:grid-cols-2 gap-6 items-start">
-          <div className="text-sm text-slate-600 space-y-2">
+        {/* TOTALS, PREVIOUS PENDING & PAYMENT SUMMARY */}
+        <div className="mt-3 print:mt-2 grid grid-cols-1 sm:grid-cols-2 print:grid-cols-2 gap-3 print:gap-2.5 items-start text-xs">
+          <div className="text-slate-600 space-y-1.5 print:space-y-1">
             {invoice.notes && (
-              <div className="p-3 bg-slate-50 border border-slate-200 rounded-xl">
-                <span className="font-bold text-slate-800 block mb-0.5">Notes:</span>
+              <div className="p-2.5 print:p-1.5 bg-slate-50 border border-slate-200 rounded-lg">
+                <span className="font-bold text-slate-800 block mb-0.5">Remarks / Notes:</span>
                 {invoice.notes}
               </div>
             )}
+            <div className="p-2.5 print:p-1.5 bg-slate-50/70 border border-slate-200 rounded-lg text-[11px] print:text-[9.5px] leading-snug text-slate-600">
+              <strong className="text-slate-700 block">Terms &amp; Colour Guide:</strong>
+              • <span className="font-bold text-emerald-700">Green</span>: Full OUT Cylinders •{' '}
+              <span className="font-bold text-rose-700">Red</span>: Empty IN Returned •{' '}
+              <span className="font-bold text-blue-700">Blue</span>: Previous Pending
+              <br />
+              • Verify cylinder serial numbers at delivery and return empty cylinders without damage.
+            </div>
           </div>
 
-          <div className="bg-slate-50 border border-slate-200 rounded-xl p-4 space-y-2 text-sm">
-            <div className="flex justify-between">
+          <div className="bg-slate-50 border border-slate-200 rounded-xl print:rounded-lg p-3 print:p-2 space-y-1 print:space-y-0.5 text-xs">
+            {/* Prominent Previous Pending Amount in BLUE */}
+            <div className="flex justify-between items-center px-2 py-1 print:py-0.5 rounded-md bg-blue-50 border border-blue-200 text-blue-700">
+              <span className="font-bold">Previous Pending</span>
+              <span className="font-extrabold">{formatCurrency(prevPendingCredit)}</span>
+            </div>
+
+            <div className="flex justify-between pt-0.5">
               <span className="text-slate-600">Cylinder Amount</span>
               <span className="font-semibold">{formatCurrency(invoice.subtotal)}</span>
             </div>
             <div className="flex justify-between">
-              <span className="text-slate-600">Transport Fee</span>
+              <span className="text-slate-600">Transport Charges</span>
               <span className="font-semibold">{formatCurrency(invoice.transportFee)}</span>
             </div>
             {invoice.discount > 0 && (
@@ -293,25 +392,67 @@ export const InvoicePreview: React.FC<InvoicePreviewProps> = ({
               </div>
             )}
             {invoice.gstEnabled && (
-              <div className="flex justify-between">
-                <span className="text-slate-600">
-                  GST ({invoice.gstRate}% {invoice.gstMode === 'Inter-State (IGST)' ? 'IGST' : 'CGST+SGST'})
-                </span>
-                <span className="font-semibold">{formatCurrency(invoice.totalGstAmount)}</span>
-              </div>
+              <>
+                {invoice.gstMode === 'Inter-State (IGST)' ? (
+                  <div className="flex justify-between text-slate-700">
+                    <span>IGST ({invoice.gstRate}%)</span>
+                    <span className="font-semibold">{formatCurrency(invoice.igstAmount)}</span>
+                  </div>
+                ) : (
+                  <>
+                    <div className="flex justify-between text-slate-700">
+                      <span>CGST ({formatHalfRate(invoice.gstRate)}%)</span>
+                      <span className="font-semibold">{formatCurrency(invoice.cgstAmount)}</span>
+                    </div>
+                    <div className="flex justify-between text-slate-700">
+                      <span>SGST ({formatHalfRate(invoice.gstRate)}%)</span>
+                      <span className="font-semibold">{formatCurrency(invoice.sgstAmount)}</span>
+                    </div>
+                  </>
+                )}
+                <div className="flex justify-between text-slate-800 font-semibold border-t border-slate-200 pt-0.5">
+                  <span>Total GST ({invoice.gstRate}%)</span>
+                  <span>{formatCurrency(invoice.totalGstAmount)}</span>
+                </div>
+              </>
             )}
-            <div className="pt-2 border-t border-slate-300 flex justify-between text-base font-extrabold text-[#0F2744]">
-              <span>Grand Total</span>
+
+            <div className="pt-1 border-t border-slate-300 flex justify-between text-sm print:text-xs font-extrabold text-[#0F2744]">
+              <span>Current Bill Amount</span>
               <span>{formatCurrency(invoice.grandTotal)}</span>
             </div>
-            <div className="flex justify-between text-emerald-700 font-semibold">
-              <span>Amount Paid</span>
+            <div className="flex justify-between text-emerald-700 font-bold">
+              <span>Current Payment Paid</span>
               <span>{formatCurrency(invoice.amountPaid)}</span>
             </div>
             <div className="flex justify-between text-rose-700 font-bold">
-              <span>Remaining Balance</span>
+              <span>Current Bill Balance Due</span>
               <span>{formatCurrency(invoice.balanceDue)}</span>
             </div>
+            {prevPendingCredit > 0 && (
+              <div className="pt-1 border-t border-blue-200 flex justify-between text-xs font-extrabold text-[#0F2744]">
+                <span>Total Balance Due (Prev + Current)</span>
+                <span>{formatCurrency(netPayableTotal)}</span>
+              </div>
+            )}
+          </div>
+        </div>
+
+        {/* SINGLE-PAGE SIGNATURE SECTION */}
+        <div className="mt-4 print:mt-2.5 pt-2.5 print:pt-1.5 border-t border-slate-300 grid grid-cols-2 gap-6 text-xs invoice-signature-block">
+          <div>
+            <div className="h-7 print:h-5 border-b border-dashed border-slate-400 w-44" />
+            <div className="font-bold text-slate-800 mt-1 print:mt-0.5">Customer Signature</div>
+            <div className="text-[10px] print:text-[9px] text-slate-500">
+              Received cylinders in good condition
+            </div>
+          </div>
+          <div className="text-right flex flex-col items-end">
+            <div className="h-7 print:h-5 border-b border-dashed border-slate-400 w-44" />
+            <div className="font-bold text-[#0F2744] mt-1 print:mt-0.5">
+              For {settings.companyName}
+            </div>
+            <div className="text-[10px] print:text-[9px] text-slate-500">Authorized Signatory</div>
           </div>
         </div>
       </div>

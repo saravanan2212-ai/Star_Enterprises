@@ -23,6 +23,7 @@ import { FormInput, FormSelect, FormTextarea } from '../components/FormInput';
 import { Modal } from '../components/Modal';
 import { StatusBadge } from '../components/StatusBadge';
 import { useErp } from '../context/ErpContext';
+import { GST_RATE_PRESETS } from '../services/gstUtils';
 import {
   CYLINDER_SIZES,
   type AppSettings,
@@ -411,11 +412,14 @@ export const SettingsPage: React.FC = () => {
               label="Default Transport Fee (₹)"
               type="number"
               min={0}
+              step="0.01"
+              emptyBehavior="preserve-empty"
               value={form.defaultTransportFee}
-              onChange={(e) =>
+              placeholder="0"
+              onValueChange={(num) =>
                 setForm({
                   ...form,
-                  defaultTransportFee: Math.max(0, Number(e.target.value) || 0),
+                  defaultTransportFee: num,
                 })
               }
             />
@@ -446,31 +450,58 @@ export const SettingsPage: React.FC = () => {
               </span>
             </label>
 
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-              <FormInput
-                label="Default GST Rate (%)"
-                type="number"
-                min={0}
-                max={28}
-                step="0.5"
-                value={form.defaultGstRate}
-                onChange={(e) =>
-                  setForm({
-                    ...form,
-                    defaultGstRate: Math.max(0, Number(e.target.value) || 0),
-                  })
-                }
-              />
-              <FormSelect
-                label="Default GST Mode"
-                value={form.defaultGstMode}
-                onChange={(e) =>
-                  setForm({ ...form, defaultGstMode: e.target.value as GstMode })
-                }
-              >
-                <option value="Intra-State (CGST + SGST)">Intra-State (CGST + SGST)</option>
-                <option value="Inter-State (IGST)">Inter-State (IGST)</option>
-              </FormSelect>
+            <div className="space-y-3">
+              <div>
+                <span className="block text-xs font-semibold text-slate-600 mb-1.5">
+                  Quick GST Slabs (Default: 18% — or enter custom %)
+                </span>
+                <div className="flex flex-wrap gap-2">
+                  {GST_RATE_PRESETS.map((rate) => (
+                    <button
+                      key={rate}
+                      type="button"
+                      onClick={() => setForm({ ...form, defaultGstRate: rate })}
+                      className={`px-3 py-1.5 rounded-lg text-xs font-bold border transition ${
+                        form.defaultGstRate === rate
+                          ? 'bg-[#0F2744] text-white border-[#0F2744]'
+                          : 'bg-white text-slate-700 border-slate-300 hover:bg-slate-50'
+                      }`}
+                    >
+                      {rate}%{rate === 18 ? ' (Default)' : ''}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <FormInput
+                  label="Default GST Rate (%)"
+                  type="number"
+                  min={0}
+                  max={100}
+                  step="0.5"
+                  emptyBehavior="preserve-empty"
+                  value={form.defaultGstRate}
+                  placeholder="0"
+                  onValueChange={(num) =>
+                    setForm({
+                      ...form,
+                      defaultGstRate: Math.max(0, Math.min(100, num)),
+                    })
+                  }
+                  hint="Supports 0%, 5%, 12%, 18%, 28% or any custom percentage. Older bills keep their saved rate."
+                />
+                <FormSelect
+                  label="Default GST Mode"
+                  value={form.defaultGstMode}
+                  onChange={(e) =>
+                    setForm({ ...form, defaultGstMode: e.target.value as GstMode })
+                  }
+                >
+                  <option value="Intra-State (CGST + SGST)">Intra-State (CGST + SGST)</option>
+                  <option value="Inter-State (IGST)">Inter-State (IGST)</option>
+                </FormSelect>
+              </div>
             </div>
           </div>
         </form>
@@ -568,13 +599,16 @@ export const SettingsPage: React.FC = () => {
                       label={`${t} (${sz.label}) Price (₹)`}
                       type="number"
                       min={0}
+                      step="0.01"
+                      emptyBehavior="preserve-empty"
                       value={form.defaultPrices[key] ?? 0}
-                      onChange={(e) =>
+                      placeholder="0"
+                      onValueChange={(num) =>
                         setForm({
                           ...form,
                           defaultPrices: {
                             ...form.defaultPrices,
-                            [key]: Math.max(0, Number(e.target.value) || 0),
+                            [key]: num,
                           },
                         })
                       }

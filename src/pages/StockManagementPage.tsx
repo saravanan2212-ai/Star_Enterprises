@@ -565,13 +565,21 @@ export const StockManagementPage: React.FC = () => {
             {normalizedDraft && (
               <div className="mt-1.5 flex items-center gap-1.5 text-xs">
                 {duplicateCheck ? (
-                  <>
-                    <AlertCircle className="w-3.5 h-3.5 text-rose-600" />
-                    <span className="text-rose-700 font-semibold">
-                      Duplicate number: {duplicateCheck.cylinderNumber} already exists (
-                      {duplicateCheck.status}).
-                    </span>
-                  </>
+                  <div className="flex flex-wrap items-center justify-between gap-2 w-full p-2.5 rounded-lg bg-rose-50 border border-rose-200">
+                    <div className="flex items-start gap-1.5 text-rose-700 font-semibold">
+                      <AlertCircle className="w-3.5 h-3.5 text-rose-600 shrink-0 mt-0.5" />
+                      <span>
+                        Duplicate warning: <strong>{duplicateCheck.cylinderNumber}</strong> already exists ({duplicateCheck.type} {formatCylinderSize(duplicateCheck.cylinderSize)} — {duplicateCheck.status}). Existing records are never overwritten.
+                      </span>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => openEditModal(duplicateCheck)}
+                      className="px-2.5 py-1 rounded-md bg-rose-700 hover:bg-rose-800 text-white font-semibold shrink-0"
+                    >
+                      Edit Existing
+                    </button>
+                  </div>
                 ) : (
                   <>
                     <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600" />

@@ -6,6 +6,7 @@ import { InvoicePreview } from '../components/InvoicePreview';
 import { ConfirmDialog } from '../components/Modal';
 import { StatusBadge } from '../components/StatusBadge';
 import { useErp } from '../context/ErpContext';
+import { getCustomerPreviousPendingBeforeInvoice } from '../services/erpService';
 import type { Invoice } from '../types';
 import { formatCurrency, formatCylinderSize, formatDateDisplay } from '../utils/formatters';
 
@@ -48,6 +49,12 @@ export const InvoiceSearchPage: React.FC = () => {
     [state.invoices, selectedInvoiceId]
   );
 
+  const selectedInvoicePrevPending = useMemo(
+    () =>
+      selectedInvoice ? getCustomerPreviousPendingBeforeInvoice(state, selectedInvoice) : 0,
+    [state, selectedInvoice]
+  );
+
   const handleReverseInvoice = async () => {
     if (!selectedInvoice) return;
     const res = await reverseInvoiceAction(selectedInvoice.id, reverseReason);
@@ -58,7 +65,7 @@ export const InvoiceSearchPage: React.FC = () => {
   };
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-6 print:space-y-0">
       {/* Large Simple Search Bar */}
       <div className="bg-slate-50 border border-slate-200 rounded-2xl p-5 no-print">
         <label
@@ -130,9 +137,14 @@ export const InvoiceSearchPage: React.FC = () => {
                     }`}
                   >
                     <div className="flex items-center justify-between gap-2">
-                      <span className="font-mono font-bold text-blue-700 text-sm">
-                        {inv.billNumber}
-                      </span>
+                      <div className="flex items-center gap-1.5 flex-wrap">
+                        <span className="font-mono font-bold text-blue-700 text-sm">
+                          {inv.billNumber}
+                        </span>
+                        {(inv.isHistorical || inv.entrySource === 'HISTORICAL_MANUAL') && (
+                          <StatusBadge status="Historical Record" />
+                        )}
+                      </div>
                       <StatusBadge status={inv.paymentStatus} />
                     </div>
                     <div className="flex items-center justify-between gap-2">
@@ -187,7 +199,12 @@ export const InvoiceSearchPage: React.FC = () => {
                         }`}
                       >
                         <td className="px-4 py-3 font-mono font-bold text-blue-700 whitespace-nowrap">
-                          {inv.billNumber}
+                          <div className="flex items-center gap-1.5 flex-wrap">
+                            <span>{inv.billNumber}</span>
+                            {(inv.isHistorical || inv.entrySource === 'HISTORICAL_MANUAL') && (
+                              <StatusBadge status="Historical Record" />
+                            )}
+                          </div>
                         </td>
                         <td className="px-4 py-3 whitespace-nowrap text-slate-600">
                           {formatDateDisplay(inv.billDate)}
@@ -280,6 +297,7 @@ export const InvoiceSearchPage: React.FC = () => {
           <InvoicePreview
             invoice={selectedInvoice}
             settings={state.settings}
+            previousPendingAmount={selectedInvoicePrevPending}
             showActions={false}
           />
         </div>

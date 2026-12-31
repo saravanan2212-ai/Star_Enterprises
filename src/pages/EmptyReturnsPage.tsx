@@ -4,7 +4,7 @@ import { FilePlus2, RotateCcw } from 'lucide-react';
 import { DataTable, type DataTableColumn } from '../components/DataTable';
 import { SearchBar } from '../components/SearchBar';
 import { useErp } from '../context/ErpContext';
-import type { CustomerLedgerSummary, CustomerType } from '../types';
+import type { CustomerLedgerSummary } from '../types';
 import { formatTypeAndSizeKey } from '../utils/formatters';
 
 export const EmptyReturnsPage: React.FC = () => {
@@ -12,7 +12,6 @@ export const EmptyReturnsPage: React.FC = () => {
   const navigate = useNavigate();
 
   const [search, setSearch] = useState('');
-  const [typeFilter, setTypeFilter] = useState<'ALL' | CustomerType>('ALL');
   const [minPendingFilter, setMinPendingFilter] = useState<'ALL' | 'HIGH'>('ALL');
 
   const pendingList = useMemo(() => {
@@ -21,7 +20,6 @@ export const EmptyReturnsPage: React.FC = () => {
       .map((c) => getLedgerSummary(c.id))
       .filter((l): l is CustomerLedgerSummary => Boolean(l && l.currentPendingEmpty > 0))
       .filter((l) => {
-        if (typeFilter !== 'ALL' && l.customer.type !== typeFilter) return false;
         if (minPendingFilter === 'HIGH' && l.currentPendingEmpty < 2) return false;
         if (!q) return true;
         return (
@@ -31,7 +29,7 @@ export const EmptyReturnsPage: React.FC = () => {
         );
       })
       .sort((a, b) => b.currentPendingEmpty - a.currentPendingEmpty);
-  }, [state.customers, getLedgerSummary, search, typeFilter, minPendingFilter]);
+  }, [state.customers, getLedgerSummary, search, minPendingFilter]);
 
   const totalPendingCount = useMemo(
     () => pendingList.reduce((s, l) => s + l.currentPendingEmpty, 0),
@@ -45,9 +43,7 @@ export const EmptyReturnsPage: React.FC = () => {
       render: (l) => (
         <div>
           <div className="font-bold text-slate-900 text-base">{l.customer.name}</div>
-          <div className="text-xs text-slate-500">
-            {l.customer.id} • {l.customer.type}
-          </div>
+          <div className="text-xs text-slate-500 font-mono">{l.customer.id}</div>
         </div>
       ),
     },
@@ -144,16 +140,6 @@ export const EmptyReturnsPage: React.FC = () => {
         />
         <div className="flex flex-wrap items-center gap-2">
           <select
-            aria-label="Filter customer type"
-            value={typeFilter}
-            onChange={(e) => setTypeFilter(e.target.value as 'ALL' | CustomerType)}
-            className="px-3 py-2 text-sm bg-white border border-slate-300 rounded-lg"
-          >
-            <option value="ALL">All Categories</option>
-            <option value="Domestic">Domestic</option>
-            <option value="Commercial">Commercial</option>
-          </select>
-          <select
             aria-label="Filter pending amount"
             value={minPendingFilter}
             onChange={(e) => setMinPendingFilter(e.target.value as 'ALL' | 'HIGH')}
@@ -176,9 +162,7 @@ export const EmptyReturnsPage: React.FC = () => {
                 <div className="font-bold text-base text-[#0F2744] truncate">
                   {l.customer.name}
                 </div>
-                <div className="text-xs font-mono text-slate-500">
-                  {l.customer.mobile} • {l.customer.type}
-                </div>
+                <div className="text-xs font-mono text-slate-500">{l.customer.mobile}</div>
               </div>
               <span
                 className={`px-3 py-1 rounded-full text-xs font-extrabold border shrink-0 ${

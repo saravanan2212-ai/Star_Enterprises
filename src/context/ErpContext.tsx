@@ -13,6 +13,7 @@ import {
   archiveCustomer,
   computeDashboardMetrics,
   createCustomer,
+  createHistoricalCustomerRecord,
   createInvoice,
   deleteCustomer,
   deleteCylinder,
@@ -29,6 +30,7 @@ import {
   userHasPermission,
   type CreateInvoiceDraft,
   type DashboardMetrics,
+  type HistoricalCustomerRecordDraft,
   type ServiceResult,
   type VerifiedAdminMobileUpdate,
 } from '../services/erpService';
@@ -40,6 +42,7 @@ import {
 import { migrateDatabaseState } from '../services/repository';
 import {
   addCylinderInCloud,
+  addHistoricalCustomerRecordInCloud,
   createCustomerInCloud,
   createInvoiceInCloud,
   deleteCustomerInCloud,
@@ -121,6 +124,15 @@ interface ErpContextValue {
   addCustomerAction: (
     input: Parameters<typeof createCustomer>[1]
   ) => Promise<ServiceResult<Customer>>;
+  addHistoricalCustomerRecordAction: (
+    draft: HistoricalCustomerRecordDraft
+  ) => Promise<
+    ServiceResult<{
+      customer: Customer;
+      invoice: Invoice;
+      payments: PaymentRecord[];
+    }>
+  >;
   editCustomerAction: (
     customerId: string,
     input: Parameters<typeof updateCustomer>[2]
@@ -455,6 +467,59 @@ export const ErpProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       return localCheck;
     },
     [ensureCloudReady, state, session, syncWithSession, notify]
+  );
+
+  const addHistoricalCustomerRecordAction = useCallback(
+    async (
+      draft: HistoricalCustomerRecordDraft
+    ): Promise<
+      ServiceResult<{ customer: Customer; invoice: Invoice; payments: PaymentRecord[] }>
+    > => {
+      const blocked = ensureCloudReady<{
+        customer: Customer;
+        invoice: Invoice;
+        payments: PaymentRecord[];
+      }>();
+      if (blocked) return blocked;
+
+      const localCheck = createHistoricalCustomerRecord(state, draft, actorName);
+      if (!localCheck.ok) {
+        notify('error', localCheck.error);
+        return localCheck;
+      }
+
+      const cloudRes = await addHistoricalCustomerRecordInCloud({
+        ...draft,
+        generatedCustomerId: localCheck.data.customer.id,
+        subtotal: localCheck.data.invoice.subtotal,
+        emptyBalances: localCheck.data.emptyBalances,
+        totalPreviousPendingEmpty: localCheck.data.totalPreviousPendingEmpty,
+        totalCurrentPendingEmpty: localCheck.data.totalCurrentPendingEmpty,
+      });
+
+      if (!cloudRes.ok || !cloudRes.data) {
+        const err = cloudRes.error || 'Failed to save historical customer record.';
+        setCloudError(err);
+        notify('error', err);
+        return { ok: false, error: err };
+      }
+
+      await syncWithSession(session!);
+      notify(
+        'success',
+        `Historical record ${cloudRes.data.billNumber} saved for ${localCheck.data.customer.name}.`
+      );
+      return {
+        ok: true,
+        state: localCheck.state,
+        data: {
+          customer: localCheck.data.customer,
+          invoice: localCheck.data.invoice,
+          payments: localCheck.data.payments,
+        },
+      };
+    },
+    [ensureCloudReady, state, actorName, session, syncWithSession, notify]
   );
 
   const editCustomerAction = useCallback(
@@ -1036,6 +1101,7 @@ export const ErpProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     logout,
     hasPermission,
     addCustomerAction,
+    addHistoricalCustomerRecordAction,
     editCustomerAction,
     deleteCustomerAction,
     archiveCustomerAction,

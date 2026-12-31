@@ -98,6 +98,8 @@ export interface Cylinder {
   notes?: string;
 }
 
+export type EntrySource = 'LIVE' | 'HISTORICAL_MANUAL';
+
 export interface CylinderMovement {
   id: string;
   date: string; // YYYY-MM-DDTHH:mm:ss
@@ -112,6 +114,8 @@ export interface CylinderMovement {
   customerName: string | null;
   remarks: string;
   createdBy: string;
+  isHistorical?: boolean;
+  entrySource?: EntrySource;
 }
 
 export interface InvoiceLineOut {
@@ -180,6 +184,8 @@ export interface Invoice {
   reversalReason?: string;
   notes?: string;
   createdBy: string;
+  isHistorical?: boolean;
+  entrySource?: EntrySource;
 }
 
 export interface PaymentRecord {
@@ -199,6 +205,8 @@ export interface PaymentRecord {
   reversalReason?: string;
   reversedAt?: string;
   reversedBy?: string;
+  isHistorical?: boolean;
+  entrySource?: EntrySource;
 }
 
 export type InvoiceFormat = 'Standard A4' | 'Compact Receipt';

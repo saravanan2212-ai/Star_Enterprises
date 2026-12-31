@@ -18,13 +18,16 @@ import { CylinderNumberInput } from '../components/CylinderNumberInput';
 import { FormInput, FormSelect, FormTextarea } from '../components/FormInput';
 import { InvoicePreview } from '../components/InvoicePreview';
 import { ConfirmDialog, Modal } from '../components/Modal';
-import { StatusBadge } from '../components/StatusBadge';
 import { useErp } from '../context/ErpContext';
-import { getNextBillNumber, validateInvoiceDraft } from '../services/erpService';
+import {
+  getCustomerPreviousPendingBeforeInvoice,
+  getNextBillNumber,
+  validateInvoiceDraft,
+} from '../services/erpService';
+import { calculateGstBreakup, GST_RATE_PRESETS } from '../services/gstUtils';
 import {
   CYLINDER_SIZES,
   type Customer,
-  type CustomerType,
   type CylinderSizeCode,
   type CylinderType,
   type GstMode,
@@ -97,12 +100,10 @@ export const NewBillingPage: React.FC = () => {
     name: string;
     mobile: string;
     address: string;
-    type: CustomerType;
   }>({
     name: '',
     mobile: '',
     address: '',
-    type: 'Domestic',
   });
 
   // Step 2: Cylinders OUT / IN
@@ -286,16 +287,20 @@ export const NewBillingPage: React.FC = () => {
     () => round2(outLines.reduce((sum, l) => sum + l.quantity * l.pricePerCylinder, 0)),
     [outLines]
   );
-  const taxableAmount = round2(Math.max(0, subtotal + transportFee - discount));
-  const totalGstAmount = gstEnabled && gstRate > 0 ? round2((taxableAmount * gstRate) / 100) : 0;
-  const cgstAmount =
-    gstEnabled && gstMode === 'Intra-State (CGST + SGST)' ? round2(totalGstAmount / 2) : 0;
-  const sgstAmount =
-    gstEnabled && gstMode === 'Intra-State (CGST + SGST)'
-      ? round2(totalGstAmount - cgstAmount)
-      : 0;
-  const igstAmount = gstEnabled && gstMode === 'Inter-State (IGST)' ? totalGstAmount : 0;
-  const grandTotal = round2(taxableAmount + totalGstAmount);
+  const gstBreakup = useMemo(
+    () =>
+      calculateGstBreakup({
+        subtotal,
+        transportFee,
+        otherCharges: 0,
+        discount,
+        gstEnabled,
+        gstRate,
+        gstMode,
+      }),
+    [subtotal, transportFee, discount, gstEnabled, gstRate, gstMode]
+  );
+  const { cgstAmount, sgstAmount, igstAmount, totalGstAmount, grandTotal } = gstBreakup;
 
   const effectivePaid =
     paymentMode === 'Cash' || paymentMode === 'UPI'
@@ -391,7 +396,7 @@ export const NewBillingPage: React.FC = () => {
       name: 'Customer Not Selected',
       mobile: '-',
       address: '-',
-      type: 'Domestic' as CustomerType,
+      type: 'Domestic' as const,
     };
     const totalPrev = emptyBalancePreview.reduce((s, b) => s + b.previousPending, 0);
     const totalCurr = emptyBalancePreview.reduce((s, b) => s + b.currentPending, 0);
@@ -528,10 +533,16 @@ export const NewBillingPage: React.FC = () => {
     setSubmitError('');
   };
 
+  const activePreviewInvoice = savedInvoice || previewInvoice;
+  const previousPendingCredit = useMemo(
+    () => getCustomerPreviousPendingBeforeInvoice(state, activePreviewInvoice),
+    [state, activePreviewInvoice]
+  );
+
   const canGoStep2 = Boolean(selectedCustomer);
 
   return (
-    <div className="space-y-6 max-w-5xl mx-auto">
+    <div className="space-y-6 max-w-5xl mx-auto print:space-y-0 print:max-w-none">
       {/* Stepper Header */}
       <div className="bg-slate-50 border border-slate-200 rounded-2xl p-2.5 sm:p-4 no-print">
         <div className="grid grid-cols-5 gap-1.5 sm:gap-2">
@@ -592,7 +603,6 @@ export const NewBillingPage: React.FC = () => {
                   name: customerQuery,
                   mobile: '',
                   address: '',
-                  type: 'Domestic',
                 });
                 setQuickAddOpen(true);
               }}
@@ -640,10 +650,9 @@ export const NewBillingPage: React.FC = () => {
                         <span className="text-xs font-mono text-blue-700">({c.id})</span>
                       </div>
                       <div className="text-sm text-slate-600">
-                        {c.mobile} • {c.address}
+                        {c.mobile} {c.address ? `• ${c.address}` : ''}
                       </div>
                     </div>
-                    <StatusBadge status={c.type} />
                   </button>
                 ))
               )}
@@ -672,7 +681,6 @@ export const NewBillingPage: React.FC = () => {
                   <div className="text-sm text-slate-600 mt-0.5">{selectedCustomer.address}</div>
                 </div>
                 <div className="flex items-center gap-2">
-                  <StatusBadge status={selectedCustomer.type} />
                   <button
                     type="button"
                     onClick={() => {
@@ -869,15 +877,14 @@ export const NewBillingPage: React.FC = () => {
                         <FormInput
                           label="Quantity"
                           type="number"
+                          allowDecimal={false}
                           min={1}
+                          emptyBehavior="preserve-empty"
                           value={line.quantity}
-                          onChange={(e) =>
+                          placeholder="1"
+                          onValueChange={(num) =>
                             setOutLines((prev) =>
-                              prev.map((l) =>
-                                l.id === line.id
-                                  ? { ...l, quantity: Math.max(1, Number(e.target.value) || 1) }
-                                  : l
-                              )
+                              prev.map((l) => (l.id === line.id ? { ...l, quantity: num } : l))
                             )
                           }
                         />
@@ -886,16 +893,14 @@ export const NewBillingPage: React.FC = () => {
                           label="Price per Cylinder (₹)"
                           type="number"
                           min={0}
+                          step="0.01"
+                          emptyBehavior="preserve-empty"
                           value={line.pricePerCylinder}
-                          onChange={(e) =>
+                          placeholder="0"
+                          onValueChange={(num) =>
                             setOutLines((prev) =>
                               prev.map((l) =>
-                                l.id === line.id
-                                  ? {
-                                      ...l,
-                                      pricePerCylinder: Math.max(0, Number(e.target.value) || 0),
-                                    }
-                                  : l
+                                l.id === line.id ? { ...l, pricePerCylinder: num } : l
                               )
                             )
                           }
@@ -1038,15 +1043,14 @@ export const NewBillingPage: React.FC = () => {
                         <FormInput
                           label="Returned Quantity"
                           type="number"
+                          allowDecimal={false}
                           min={1}
+                          emptyBehavior="preserve-empty"
                           value={line.quantity}
-                          onChange={(e) =>
+                          placeholder="1"
+                          onValueChange={(num) =>
                             setInLines((prev) =>
-                              prev.map((l) =>
-                                l.id === line.id
-                                  ? { ...l, quantity: Math.max(1, Number(e.target.value) || 1) }
-                                  : l
-                              )
+                              prev.map((l) => (l.id === line.id ? { ...l, quantity: num } : l))
                             )
                           }
                         />
@@ -1138,15 +1142,21 @@ export const NewBillingPage: React.FC = () => {
               label="Transport Fee (₹)"
               type="number"
               min={0}
+              step="0.01"
+              emptyBehavior="preserve-empty"
               value={transportFee}
-              onChange={(e) => setTransportFee(Math.max(0, Number(e.target.value) || 0))}
+              placeholder="0"
+              onValueChange={(num) => setTransportFee(num)}
             />
             <FormInput
               label="Discount (₹)"
               type="number"
               min={0}
+              step="0.01"
+              emptyBehavior="preserve-empty"
               value={discount}
-              onChange={(e) => setDiscount(Math.max(0, Number(e.target.value) || 0))}
+              placeholder="0"
+              onValueChange={(num) => setDiscount(num)}
             />
           </div>
 
@@ -1165,24 +1175,49 @@ export const NewBillingPage: React.FC = () => {
             </label>
 
             {gstEnabled && (
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                <FormInput
-                  label="GST Rate (%)"
-                  type="number"
-                  min={0}
-                  max={28}
-                  step="0.5"
-                  value={gstRate}
-                  onChange={(e) => setGstRate(Math.max(0, Number(e.target.value) || 0))}
-                />
-                <FormSelect
-                  label="Tax Type"
-                  value={gstMode}
-                  onChange={(e) => setGstMode(e.target.value as GstMode)}
-                >
-                  <option value="Intra-State (CGST + SGST)">Intra-State (CGST + SGST)</option>
-                  <option value="Inter-State (IGST)">Inter-State (IGST)</option>
-                </FormSelect>
+              <div className="space-y-3">
+                <div>
+                  <span className="block text-xs font-semibold text-slate-600 mb-1.5">
+                    Select GST Slab or Enter Custom Rate
+                  </span>
+                  <div className="flex flex-wrap gap-2">
+                    {GST_RATE_PRESETS.map((rate) => (
+                      <button
+                        key={rate}
+                        type="button"
+                        onClick={() => setGstRate(rate)}
+                        className={`px-3 py-1.5 rounded-lg text-xs font-bold border transition ${
+                          gstRate === rate
+                            ? 'bg-[#0F2744] text-white border-[#0F2744]'
+                            : 'bg-white text-slate-700 border-slate-300 hover:bg-slate-100'
+                        }`}
+                      >
+                        {rate}%
+                      </button>
+                    ))}
+                  </div>
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                  <FormInput
+                    label="GST Rate (%)"
+                    type="number"
+                    min={0}
+                    max={100}
+                    step="0.5"
+                    emptyBehavior="preserve-empty"
+                    value={gstRate}
+                    placeholder="0"
+                    onValueChange={(num) => setGstRate(Math.max(0, Math.min(100, num)))}
+                  />
+                  <FormSelect
+                    label="Tax Type"
+                    value={gstMode}
+                    onChange={(e) => setGstMode(e.target.value as GstMode)}
+                  >
+                    <option value="Intra-State (CGST + SGST)">Intra-State (CGST + SGST)</option>
+                    <option value="Inter-State (IGST)">Inter-State (IGST)</option>
+                  </FormSelect>
+                </div>
               </div>
             )}
           </div>
@@ -1211,10 +1246,25 @@ export const NewBillingPage: React.FC = () => {
               </div>
             )}
             {gstEnabled && (
-              <div className="flex justify-between text-blue-200">
-                <span>GST ({gstRate}%)</span>
-                <span>{formatCurrency(totalGstAmount)}</span>
-              </div>
+              <>
+                {gstMode === 'Intra-State (CGST + SGST)' ? (
+                  <>
+                    <div className="flex justify-between text-blue-200">
+                      <span>CGST ({round2(gstRate / 2)}%)</span>
+                      <span>{formatCurrency(cgstAmount)}</span>
+                    </div>
+                    <div className="flex justify-between text-blue-200">
+                      <span>SGST ({round2(gstRate / 2)}%)</span>
+                      <span>{formatCurrency(sgstAmount)}</span>
+                    </div>
+                  </>
+                ) : (
+                  <div className="flex justify-between text-blue-200">
+                    <span>IGST ({gstRate}%)</span>
+                    <span>{formatCurrency(igstAmount)}</span>
+                  </div>
+                )}
+              </>
             )}
             <div className="pt-2 border-t border-white/20 flex justify-between text-xl font-extrabold">
               <span>Total Amount</span>
@@ -1282,9 +1332,11 @@ export const NewBillingPage: React.FC = () => {
               min={0}
               max={grandTotal}
               step="0.01"
+              emptyBehavior="preserve-empty"
               disabled={paymentMode !== 'Partial Payment'}
-              value={effectivePaid}
-              onChange={(e) => setAmountPaid(Math.max(0, Number(e.target.value) || 0))}
+              value={paymentMode === 'Partial Payment' ? amountPaid : effectivePaid}
+              placeholder="0"
+              onValueChange={(num) => setAmountPaid(num)}
             />
             <FormInput
               label="Payment Reference (Optional)"
@@ -1427,8 +1479,9 @@ export const NewBillingPage: React.FC = () => {
           )}
 
           <InvoicePreview
-            invoice={savedInvoice || previewInvoice}
+            invoice={activePreviewInvoice}
             settings={state.settings}
+            previousPendingAmount={previousPendingCredit}
             showActions={false}
           />
         </div>
@@ -1471,27 +1524,16 @@ export const NewBillingPage: React.FC = () => {
             value={quickCust.name}
             onChange={(e) => setQuickCust({ ...quickCust, name: e.target.value })}
           />
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            <FormInput
-              label="Mobile Number"
-              required
-              value={quickCust.mobile}
-              onChange={(e) => setQuickCust({ ...quickCust, mobile: e.target.value })}
-            />
-            <FormSelect
-              label="Customer Type"
-              value={quickCust.type}
-              onChange={(e) =>
-                setQuickCust({ ...quickCust, type: e.target.value as CustomerType })
-              }
-            >
-              <option value="Domestic">Domestic</option>
-              <option value="Commercial">Commercial</option>
-            </FormSelect>
-          </div>
-          <FormTextarea
-            label="Address"
+          <FormInput
+            label="Mobile Number"
             required
+            type="tel"
+            inputMode="tel"
+            value={quickCust.mobile}
+            onChange={(e) => setQuickCust({ ...quickCust, mobile: e.target.value })}
+          />
+          <FormTextarea
+            label="Address (Optional)"
             rows={2}
             value={quickCust.address}
             onChange={(e) => setQuickCust({ ...quickCust, address: e.target.value })}

@@ -9,6 +9,7 @@ import { StatusBadge } from '../components/StatusBadge';
 import { useErp } from '../context/ErpContext';
 import type { Invoice, PaymentRecord, PaymentRecordMode } from '../types';
 import { formatCurrency, formatDateDisplay, getTodayISO } from '../utils/formatters';
+import { parseNumericValue } from '../utils/numericInput.ts';
 
 export const PaymentsPage: React.FC = () => {
   const {
@@ -21,7 +22,8 @@ export const PaymentsPage: React.FC = () => {
 
   const [search, setSearch] = useState('');
   const [selectedInvoice, setSelectedInvoice] = useState<Invoice | null>(null);
-  const [payAmount, setPayAmount] = useState(0);
+  const [payAmountText, setPayAmountText] = useState('');
+  const [payError, setPayError] = useState('');
   const [payDate, setPayDate] = useState(getTodayISO());
   const [payMode, setPayMode] = useState<PaymentRecordMode>('UPI');
   const [payRef, setPayRef] = useState('');
@@ -70,7 +72,8 @@ export const PaymentsPage: React.FC = () => {
 
   const openPayModal = (inv: Invoice) => {
     setSelectedInvoice(inv);
-    setPayAmount(inv.balanceDue);
+    setPayAmountText(String(inv.balanceDue));
+    setPayError('');
     setPayDate(getTodayISO());
     setPayMode('UPI');
     setPayRef('');
@@ -80,9 +83,21 @@ export const PaymentsPage: React.FC = () => {
   const handleSubmitPayment = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!selectedInvoice) return;
+    const parsedAmount = parseNumericValue(payAmountText, { fallback: 0, min: 0 });
+    if (!payAmountText.trim() || parsedAmount <= 0) {
+      setPayError('Please enter a payment amount greater than ₹0.');
+      return;
+    }
+    if (parsedAmount > selectedInvoice.balanceDue) {
+      setPayError(
+        `Payment amount cannot exceed balance due (${formatCurrency(selectedInvoice.balanceDue)}).`
+      );
+      return;
+    }
+    setPayError('');
     const res = await recordPaymentAction({
       invoiceId: selectedInvoice.id,
-      amount: payAmount,
+      amount: parsedAmount,
       paymentDate: payDate,
       paymentMode: payMode,
       reference: payRef,
@@ -98,7 +113,14 @@ export const PaymentsPage: React.FC = () => {
     {
       key: 'receipt',
       header: 'Receipt #',
-      render: (p) => <span className="font-mono font-bold text-blue-700">{p.receiptNumber}</span>,
+      render: (p) => (
+        <div className="flex items-center gap-1.5 flex-wrap">
+          <span className="font-mono font-bold text-blue-700">{p.receiptNumber}</span>
+          {(p.isHistorical || p.entrySource === 'HISTORICAL_MANUAL') && (
+            <StatusBadge status="Historical Record" />
+          )}
+        </div>
+      ),
     },
     {
       key: 'date',
@@ -254,9 +276,14 @@ export const PaymentsPage: React.FC = () => {
                     className="p-3.5 rounded-xl border border-slate-200 bg-slate-50/70 space-y-2.5"
                   >
                     <div className="flex items-center justify-between gap-2">
-                      <span className="font-mono font-bold text-blue-700 text-sm">
-                        {inv.billNumber}
-                      </span>
+                      <div className="flex items-center gap-1.5 flex-wrap">
+                        <span className="font-mono font-bold text-blue-700 text-sm">
+                          {inv.billNumber}
+                        </span>
+                        {(inv.isHistorical || inv.entrySource === 'HISTORICAL_MANUAL') && (
+                          <StatusBadge status="Historical Record" />
+                        )}
+                      </div>
                       <span className="text-xs text-slate-500">
                         {formatDateDisplay(inv.billDate)}
                       </span>
@@ -308,7 +335,12 @@ export const PaymentsPage: React.FC = () => {
                     {unpaidInvoices.map((inv) => (
                       <tr key={inv.id}>
                         <td className="px-3 py-2.5 font-mono font-bold text-blue-700">
-                          {inv.billNumber}
+                          <div className="flex items-center gap-1.5 flex-wrap">
+                            <span>{inv.billNumber}</span>
+                            {(inv.isHistorical || inv.entrySource === 'HISTORICAL_MANUAL') && (
+                              <StatusBadge status="Historical Record" />
+                            )}
+                          </div>
                           <div className="text-[10px] font-sans font-normal text-slate-500">
                             {formatDateDisplay(inv.billDate)}
                           </div>
@@ -381,6 +413,11 @@ export const PaymentsPage: React.FC = () => {
         }
       >
         <form id="collect-pay-form" onSubmit={handleSubmitPayment} className="space-y-4">
+          {payError && (
+            <div className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-xs text-rose-700 font-semibold">
+              {payError}
+            </div>
+          )}
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <FormInput
               label="Payment Amount (₹)"
@@ -389,8 +426,13 @@ export const PaymentsPage: React.FC = () => {
               min={1}
               max={selectedInvoice?.balanceDue || 0}
               step="0.01"
-              value={payAmount}
-              onChange={(e) => setPayAmount(Number(e.target.value) || 0)}
+              emptyBehavior="preserve-empty"
+              value={payAmountText}
+              placeholder="0"
+              onTextChange={(txt) => {
+                setPayAmountText(txt);
+                setPayError('');
+              }}
             />
             <FormInput
               label="Payment Date"

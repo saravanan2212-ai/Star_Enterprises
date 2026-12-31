@@ -95,12 +95,11 @@ export const ReportsPage: React.FC = () => {
         const list = postedInvoices.filter((i) => i.billDate >= weekAgo && i.billDate <= today);
         return {
           title: `Weekly Sales Report (${formatDateDisplay(weekAgo)} – ${formatDateDisplay(today)})`,
-          headers: ['Bill #', 'Date', 'Customer', 'Type', 'Grand Total', 'Paid', 'Balance Due'],
+          headers: ['Bill #', 'Date', 'Customer', 'Grand Total', 'Paid', 'Balance Due'],
           rows: list.map((i) => [
             i.billNumber,
             i.billDate,
             i.customerName,
-            i.customerType,
             i.grandTotal,
             i.amountPaid,
             i.balanceDue,
@@ -130,11 +129,10 @@ export const ReportsPage: React.FC = () => {
           .filter((l): l is NonNullable<typeof l> => Boolean(l));
         return {
           title: 'Customer-wise Summary Report',
-          headers: ['Customer ID', 'Name', 'Type', 'Mobile', 'Full Received', 'Empty Returned', 'Pending Empty', 'Total Purchases', 'Total Paid', 'Credit Due'],
+          headers: ['Customer ID', 'Name', 'Mobile', 'Full Received', 'Empty Returned', 'Pending Empty', 'Total Purchases', 'Total Paid', 'Credit Due'],
           rows: ledgers.map((l) => [
             l.customer.id,
             l.customer.name,
-            l.customer.type,
             l.customer.mobile,
             l.totalFullReceived,
             l.totalEmptyReturned,

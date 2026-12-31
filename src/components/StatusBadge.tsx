@@ -27,6 +27,7 @@ const STATUS_TO_VARIANT: Record<string, BadgeVariant> = {
   // Invoice statuses
   Posted: 'green',
   'Cancelled / Reversed': 'red',
+  'Historical Record': 'orange',
 
   // Customer / Cylinder types
   Commercial: 'navy',

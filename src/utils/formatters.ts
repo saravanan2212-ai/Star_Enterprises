@@ -69,7 +69,7 @@ export function round2(val: number): number {
   return Math.round((val + Number.EPSILON) * 100) / 100;
 }
 
-import { CYLINDER_SIZES, type CylinderSizeCode } from '../types';
+import { CYLINDER_SIZES, type CylinderSizeCode } from '../types/index.ts';
 
 export function makePriceKey(type: string, cylinderSize: string): string {
   return `${type}::${cylinderSize}`;

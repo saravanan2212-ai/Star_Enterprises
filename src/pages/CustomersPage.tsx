@@ -1,13 +1,14 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
-import { Archive, ArrowLeft, Edit3, FilePlus2, Plus, Printer, RotateCcw, Trash2 } from 'lucide-react';
+import { Archive, ArrowLeft, Edit3, FilePlus2, History, Plus, Printer, RotateCcw, Trash2 } from 'lucide-react';
 import { DataTable, type DataTableColumn } from '../components/DataTable';
-import { FormInput, FormSelect, FormTextarea } from '../components/FormInput';
+import { FormInput, FormTextarea } from '../components/FormInput';
+import { HistoricalRecordModal } from '../components/HistoricalRecordModal';
 import { ConfirmDialog, Modal } from '../components/Modal';
 import { SearchBar } from '../components/SearchBar';
 import { StatusBadge } from '../components/StatusBadge';
 import { useErp } from '../context/ErpContext';
-import type { Customer, CustomerType } from '../types';
+import type { Customer } from '../types';
 import {
   formatCurrency,
   formatCylinderSize,
@@ -19,7 +20,6 @@ interface CustomerFormState {
   name: string;
   mobile: string;
   address: string;
-  type: CustomerType;
   notes: string;
 }
 
@@ -48,12 +48,13 @@ export const CustomersPage: React.FC = () => {
     null
   );
   const [formError, setFormError] = useState('');
+  const [historicalOpen, setHistoricalOpen] = useState(false);
+  const [historicalCustomerId, setHistoricalCustomerId] = useState<string | null>(null);
 
   const [form, setForm] = useState<CustomerFormState>({
     name: '',
     mobile: '',
     address: '',
-    type: 'Domestic',
     notes: '',
   });
 
@@ -84,7 +85,7 @@ export const CustomersPage: React.FC = () => {
   const openAddModal = () => {
     setEditingCustomer(null);
     setFormError('');
-    setForm({ name: '', mobile: '', address: '', type: 'Domestic', notes: '' });
+    setForm({ name: '', mobile: '', address: '', notes: '' });
     setFormModalOpen(true);
   };
 
@@ -95,7 +96,6 @@ export const CustomersPage: React.FC = () => {
       name: customer.name,
       mobile: customer.mobile,
       address: customer.address,
-      type: customer.type,
       notes: customer.notes,
     });
     setFormModalOpen(true);
@@ -216,14 +216,27 @@ export const CustomersPage: React.FC = () => {
               Print History
             </button>
             {!selectedCustomer.archived && (
-              <button
-                type="button"
-                onClick={() => navigate(`/billing/new?customerId=${selectedCustomer.id}`)}
-                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#0F2744] hover:bg-blue-800 text-white text-sm font-semibold"
-              >
-                <FilePlus2 className="w-4 h-4" />
-                New Bill
-              </button>
+              <>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setHistoricalCustomerId(selectedCustomer.id);
+                    setHistoricalOpen(true);
+                  }}
+                  className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl border border-amber-300 bg-amber-50 hover:bg-amber-100 text-amber-900 text-sm font-semibold"
+                >
+                  <History className="w-4 h-4" />
+                  Add Old Balance / Cylinders
+                </button>
+                <button
+                  type="button"
+                  onClick={() => navigate(`/billing/new?customerId=${selectedCustomer.id}`)}
+                  className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#0F2744] hover:bg-blue-800 text-white text-sm font-semibold"
+                >
+                  <FilePlus2 className="w-4 h-4" />
+                  New Bill
+                </button>
+              </>
             )}
           </div>
         </div>
@@ -246,7 +259,6 @@ export const CustomersPage: React.FC = () => {
                 {selectedCustomer.notes && <div>Notes: {selectedCustomer.notes}</div>}
               </div>
             </div>
-            <StatusBadge status={selectedCustomer.type} />
           </div>
 
           {/* Pending Empty & Balance Strip */}
@@ -324,9 +336,14 @@ export const CustomersPage: React.FC = () => {
                         className="p-3.5 rounded-xl border border-slate-200 bg-slate-50 space-y-1.5 cursor-pointer"
                       >
                         <div className="flex items-center justify-between gap-2">
-                          <span className="font-mono font-bold text-blue-700 text-sm">
-                            {inv.billNumber}
-                          </span>
+                          <div className="flex items-center gap-1.5 flex-wrap">
+                            <span className="font-mono font-bold text-blue-700 text-sm">
+                              {inv.billNumber}
+                            </span>
+                            {(inv.isHistorical || inv.entrySource === 'HISTORICAL_MANUAL') && (
+                              <StatusBadge status="Historical Record" />
+                            )}
+                          </div>
                           <StatusBadge status={inv.paymentStatus} />
                         </div>
                         <div className="flex items-center justify-between text-xs text-slate-600">
@@ -383,7 +400,12 @@ export const CustomersPage: React.FC = () => {
                               {formatDateDisplay(inv.billDate)}
                             </td>
                             <td className="px-4 py-3 font-mono font-bold text-blue-700 whitespace-nowrap">
-                              {inv.billNumber}
+                              <div className="flex items-center gap-1.5 flex-wrap">
+                                <span>{inv.billNumber}</span>
+                                {(inv.isHistorical || inv.entrySource === 'HISTORICAL_MANUAL') && (
+                                  <StatusBadge status="Historical Record" />
+                                )}
+                              </div>
                             </td>
                             <td className="px-4 py-3 text-xs font-medium text-slate-700">
                               {typeSizes || '-'}
@@ -489,12 +511,7 @@ export const CustomersPage: React.FC = () => {
     {
       key: 'name',
       header: 'Name',
-      render: (c) => (
-        <div>
-          <div className="font-bold text-slate-900 text-base">{c.name}</div>
-          <div className="text-xs text-slate-500">{c.type}</div>
-        </div>
-      ),
+      render: (c) => <div className="font-bold text-slate-900 text-base">{c.name}</div>,
     },
     {
       key: 'mobile',
@@ -593,14 +610,27 @@ export const CustomersPage: React.FC = () => {
             </label>
           )}
         </div>
-        <button
-          type="button"
-          onClick={openAddModal}
-          className="inline-flex items-center justify-center gap-2 px-5 py-2.5 text-sm font-semibold text-white bg-[#0F2744] hover:bg-blue-800 rounded-xl shadow-xs transition-colors"
-        >
-          <Plus className="w-4 h-4" />
-          Add Customer
-        </button>
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            onClick={() => {
+              setHistoricalCustomerId(null);
+              setHistoricalOpen(true);
+            }}
+            className="inline-flex items-center justify-center gap-2 px-4 py-2.5 text-sm font-semibold text-amber-900 bg-amber-50 hover:bg-amber-100 border border-amber-300 rounded-xl shadow-xs transition-colors"
+          >
+            <History className="w-4 h-4" />
+            Add Old Customer
+          </button>
+          <button
+            type="button"
+            onClick={openAddModal}
+            className="inline-flex items-center justify-center gap-2 px-5 py-2.5 text-sm font-semibold text-white bg-[#0F2744] hover:bg-blue-800 rounded-xl shadow-xs transition-colors"
+          >
+            <Plus className="w-4 h-4" />
+            Add Customer
+          </button>
+        </div>
       </div>
 
       <DataTable
@@ -633,7 +663,7 @@ export const CustomersPage: React.FC = () => {
               </div>
 
               <div className="text-xs text-slate-600 flex items-center justify-between">
-                <span>{c.type}</span>
+                <span>{c.address || 'No address added'}</span>
                 {credit > 0 && (
                   <span className="font-bold text-rose-700">
                     Credit: {formatCurrency(credit)}
@@ -696,7 +726,7 @@ export const CustomersPage: React.FC = () => {
         }
         emptyDescription={
           state.customers.length === 0
-            ? 'Register Domestic or Commercial customers to start billing.'
+            ? 'Register customers to start billing.'
             : 'Try clearing your search filter.'
         }
       />
@@ -739,27 +769,17 @@ export const CustomersPage: React.FC = () => {
             onChange={(e) => setForm({ ...form, name: e.target.value })}
             placeholder="Enter customer name"
           />
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-            <FormInput
-              label="Mobile Number"
-              required
-              value={form.mobile}
-              onChange={(e) => setForm({ ...form, mobile: e.target.value })}
-              placeholder="10-digit mobile"
-            />
-            <FormSelect
-              label="Customer Type"
-              required
-              value={form.type}
-              onChange={(e) => setForm({ ...form, type: e.target.value as CustomerType })}
-            >
-              <option value="Domestic">Domestic</option>
-              <option value="Commercial">Commercial</option>
-            </FormSelect>
-          </div>
-          <FormTextarea
-            label="Address"
+          <FormInput
+            label="Mobile Number"
             required
+            type="tel"
+            inputMode="tel"
+            value={form.mobile}
+            onChange={(e) => setForm({ ...form, mobile: e.target.value })}
+            placeholder="10-digit mobile"
+          />
+          <FormTextarea
+            label="Address (Optional)"
             rows={2}
             value={form.address}
             onChange={(e) => setForm({ ...form, address: e.target.value })}
@@ -816,6 +836,12 @@ export const CustomersPage: React.FC = () => {
             : 'This restores the customer to the active customer list for billing.'
         }
         confirmLabel={archiveTarget?.archived ? 'Archive Customer' : 'Restore Customer'}
+      />
+
+      <HistoricalRecordModal
+        open={historicalOpen}
+        onClose={() => setHistoricalOpen(false)}
+        initialCustomerId={historicalCustomerId}
       />
     </div>
   );

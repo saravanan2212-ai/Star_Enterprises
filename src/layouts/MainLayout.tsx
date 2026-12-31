@@ -321,7 +321,7 @@ export const MainLayout: React.FC = () => {
 
       {/* Main Content Area */}
       <div
-        className={`flex-1 flex flex-col min-w-0 ${
+        className={`flex-1 flex flex-col min-w-0 print:pl-0 ${
           sidebarCollapsed ? 'lg:pl-20' : 'lg:pl-64'
         }`}
       >
@@ -400,7 +400,7 @@ export const MainLayout: React.FC = () => {
           </div>
         </header>
 
-        <main className="flex-1 p-3 sm:p-6 lg:p-8 pb-24 lg:pb-8 max-w-7xl w-full mx-auto bg-white">
+        <main className="flex-1 p-3 sm:p-6 lg:p-8 pb-24 lg:pb-8 max-w-7xl w-full mx-auto bg-white print:p-0 print:pb-0 print:max-w-none">
           {(cloudStatus === 'offline' || cloudStatus === 'error') && (
             <div className="mb-4 p-3.5 rounded-xl bg-rose-50 border border-rose-200 text-xs sm:text-sm text-rose-800 flex flex-wrap items-center justify-between gap-3 no-print">
               <div className="flex items-start gap-2">
@@ -490,7 +490,9 @@ export const MainLayout: React.FC = () => {
         </button>
       </nav>
 
-      <ToastContainer />
+      <div className="no-print">
+        <ToastContainer />
+      </div>
     </div>
   );
 };

@@ -30,7 +30,7 @@ export const DashboardPage: React.FC = () => {
         <DashboardCard
           title="Total Customers"
           value={metrics.totalCustomers}
-          subtitle="Registered Domestic & Commercial"
+          subtitle="Registered active customers"
           icon={Users}
           tone="navy"
           onClick={() => navigate('/customers')}

@@ -20,7 +20,7 @@ import type {
   PaymentRecordMode,
   StaffPermissionKey,
 } from '../types';
-import type { CreateInvoiceDraft } from './erpService';
+import type { CreateInvoiceDraft, HistoricalCustomerRecordDraft } from './erpService';
 
 export interface CloudSessionInfo {
   authUserId: string;
@@ -367,6 +367,8 @@ export async function loadCloudDatabaseState(
       reversalReason: inv.reversal_reason ? String(inv.reversal_reason) : undefined,
       notes: inv.notes ? String(inv.notes) : undefined,
       createdBy: String(inv.created_by ?? 'System'),
+      isHistorical: Boolean(inv.is_historical),
+      entrySource: inv.entry_source === 'HISTORICAL_MANUAL' ? 'HISTORICAL_MANUAL' : 'LIVE',
     };
   });
 
@@ -384,6 +386,8 @@ export async function loadCloudDatabaseState(
     customerName: m.customer_name ? String(m.customer_name) : null,
     remarks: String(m.remarks ?? ''),
     createdBy: String(m.created_by ?? 'System'),
+    isHistorical: Boolean(m.is_historical),
+    entrySource: m.entry_source === 'HISTORICAL_MANUAL' ? 'HISTORICAL_MANUAL' : 'LIVE',
   }));
 
   const payments: PaymentRecord[] = (paymentsRes.data as Array<Record<string, unknown>>).map((p) => ({
@@ -403,6 +407,8 @@ export async function loadCloudDatabaseState(
     reversalReason: p.reversal_reason ? String(p.reversal_reason) : undefined,
     reversedAt: p.reversed_at ? String(p.reversed_at).slice(0, 19) : undefined,
     reversedBy: p.reversed_by ? String(p.reversed_by) : undefined,
+    isHistorical: Boolean(p.is_historical),
+    entrySource: p.entry_source === 'HISTORICAL_MANUAL' ? 'HISTORICAL_MANUAL' : 'LIVE',
   }));
 
   return {
@@ -433,7 +439,7 @@ export async function createCustomerInCloud(
     name: customer.name,
     mobile: customer.mobile,
     address: customer.address,
-    type: customer.type,
+    type: customer.type || 'Domestic',
     registration_date: customer.registrationDate,
     notes: customer.notes,
     gst_number: customer.gstNumber ?? null,
@@ -456,7 +462,7 @@ export async function updateCustomerInCloud(
       name: customer.name,
       mobile: customer.mobile,
       address: customer.address,
-      type: customer.type,
+      type: customer.type || 'Domestic',
       notes: customer.notes,
       gst_number: customer.gstNumber ?? null,
       state: customer.state ?? null,
@@ -562,6 +568,64 @@ export async function deleteCylinderInCloud(
     .eq('business_id', businessId);
   if (error) return { ok: false, error: formatSupabaseError(error, 'Failed to delete cylinder.') };
   return { ok: true };
+}
+
+export async function addHistoricalCustomerRecordInCloud(
+  draft: HistoricalCustomerRecordDraft & {
+    generatedCustomerId?: string;
+    subtotal: number;
+    emptyBalances: EmptyBalanceLine[];
+    totalPreviousPendingEmpty: number;
+    totalCurrentPendingEmpty: number;
+  }
+): Promise<CloudMutationResult<{ customerId: string; invoiceId: string; billNumber: string }>> {
+  const client = getSupabaseClient();
+  if (!client) return { ok: false, error: getSupabaseConfigError() ?? 'Supabase not configured.' };
+
+  const { data, error } = await client.rpc('rpc_add_historical_customer_record', {
+    p_payload: {
+      customerId: draft.customerId ?? null,
+      customer: draft.customer
+        ? {
+            id: draft.generatedCustomerId ?? undefined,
+            name: draft.customer.name,
+            mobile: draft.customer.mobile,
+            address: draft.customer.address,
+            type: draft.customer.type,
+            registrationDate: draft.customer.registrationDate,
+            notes: draft.customer.notes,
+            state: draft.customer.state,
+          }
+        : null,
+      billNumber: draft.billNumber ?? '',
+      billDate: draft.billDate,
+      outLines: draft.outLines,
+      inLines: draft.inLines,
+      subtotal: draft.subtotal,
+      transportFee: draft.transportFee,
+      otherCharges: 0,
+      discount: draft.discount,
+      gstEnabled: draft.gstEnabled,
+      gstRate: draft.gstRate,
+      gstMode: draft.gstMode,
+      previousPayments: draft.previousPayments,
+      notes: draft.notes ?? '',
+      emptyBalances: draft.emptyBalances,
+      totalPreviousPendingEmpty: draft.totalPreviousPendingEmpty,
+      totalCurrentPendingEmpty: draft.totalCurrentPendingEmpty,
+    },
+  });
+
+  if (error) {
+    return {
+      ok: false,
+      error: formatSupabaseError(error, 'Failed to save historical customer record to Supabase.'),
+    };
+  }
+  return {
+    ok: true,
+    data: data as { customerId: string; invoiceId: string; billNumber: string },
+  };
 }
 
 export async function createInvoiceInCloud(

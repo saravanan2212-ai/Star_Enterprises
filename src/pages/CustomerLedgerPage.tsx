@@ -3,7 +3,6 @@ import { useNavigate, useParams } from 'react-router-dom';
 import { FilePlus2, Printer } from 'lucide-react';
 import { BrandLogo } from '../components/BrandLogo';
 import { SearchBar } from '../components/SearchBar';
-import { StatusBadge } from '../components/StatusBadge';
 import { useErp } from '../context/ErpContext';
 import { formatCurrency, formatDateDisplay, formatTypeAndSizeKey } from '../utils/formatters';
 
@@ -163,9 +162,6 @@ export const CustomerLedgerPage: React.FC = () => {
               {ledger.customer.id} • {ledger.customer.mobile}
             </div>
             <div className="text-xs text-slate-500 mt-0.5">{ledger.customer.address}</div>
-            <div className="mt-1">
-              <StatusBadge status={ledger.customer.type} />
-            </div>
           </div>
         </div>
 
@@ -275,6 +271,11 @@ export const CustomerLedgerPage: React.FC = () => {
                         {inv.status === 'Cancelled / Reversed' && (
                           <span className="ml-1.5 text-[10px] text-rose-600 no-underline inline-block">
                             (Reversed)
+                          </span>
+                        )}
+                        {(inv.isHistorical || inv.entrySource === 'HISTORICAL_MANUAL') && (
+                          <span className="ml-1.5 inline-flex items-center px-1.5 py-0.5 rounded bg-amber-100 text-amber-800 text-[10px] font-sans font-semibold no-underline">
+                            Historical
                           </span>
                         )}
                       </td>

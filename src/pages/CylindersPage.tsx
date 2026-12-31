@@ -351,13 +351,21 @@ export const CylindersPage: React.FC = () => {
             {normalizedDraftNumber && (
               <div className="mt-1.5 flex items-center gap-1.5 text-xs">
                 {liveDuplicate ? (
-                  <>
-                    <AlertCircle className="w-3.5 h-3.5 text-rose-600" />
-                    <span className="text-rose-700 font-medium">
-                      Duplicate detected: {liveDuplicate.cylinderNumber} already exists (
-                      {liveDuplicate.type} {formatCylinderSize(liveDuplicate.cylinderSize)} — {liveDuplicate.status}).
-                    </span>
-                  </>
+                  <div className="flex flex-wrap items-center justify-between gap-2 w-full p-2.5 rounded-lg bg-rose-50 border border-rose-200">
+                    <div className="flex items-start gap-1.5 text-rose-700 font-medium">
+                      <AlertCircle className="w-3.5 h-3.5 text-rose-600 shrink-0 mt-0.5" />
+                      <span>
+                        Duplicate warning: <strong>{liveDuplicate.cylinderNumber}</strong> already exists ({liveDuplicate.type} {formatCylinderSize(liveDuplicate.cylinderSize)} — {liveDuplicate.status}). Existing cylinder records are never overwritten.
+                      </span>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => openEditModal(liveDuplicate)}
+                      className="px-2.5 py-1 rounded-md bg-rose-700 hover:bg-rose-800 text-white font-semibold shrink-0"
+                    >
+                      Edit Existing
+                    </button>
+                  </div>
                 ) : (
                   <>
                     <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600" />

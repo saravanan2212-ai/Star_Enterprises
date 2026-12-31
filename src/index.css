@@ -33,9 +33,16 @@
 }
 
 @media print {
+  html,
   body {
     background: #ffffff !important;
-    color: #000000 !important;
+    color: #0f172a !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    height: auto !important;
+    overflow: visible !important;
+    -webkit-print-color-adjust: exact !important;
+    print-color-adjust: exact !important;
   }
 
   .no-print {
@@ -53,10 +60,34 @@
     margin: 0 !important;
     width: 100% !important;
     max-width: 100% !important;
+    border-radius: 0 !important;
+  }
+
+  .a4-invoice-sheet {
+    width: 100% !important;
+    max-width: 100% !important;
+    font-size: 10px !important;
+    line-height: 1.24 !important;
+    print-color-adjust: exact !important;
+    -webkit-print-color-adjust: exact !important;
+    page-break-inside: avoid;
+    break-inside: avoid;
+  }
+
+  .a4-invoice-sheet table th,
+  .a4-invoice-sheet table td {
+    padding: 2.5px 5px !important;
+    font-size: 9.5px !important;
+    line-height: 1.22 !important;
+  }
+
+  .invoice-signature-block {
+    break-inside: avoid;
+    page-break-inside: avoid;
   }
 
   @page {
     size: A4 portrait;
-    margin: 12mm;
+    margin: 6mm 7mm;
   }
 }
