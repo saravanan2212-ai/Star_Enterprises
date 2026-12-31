@@ -703,6 +703,7 @@ export interface CreateInvoiceDraft {
   amountPaid: number;
   paymentReference?: string;
   notes?: string;
+  showAuthorizedSignature?: boolean;
 }
 
 export function validateInvoiceDraft(
@@ -1008,6 +1009,7 @@ export function createInvoice(
     paymentStatus,
     status: 'Posted',
     notes: draft.notes?.trim() || undefined,
+    showAuthorizedSignature: Boolean(draft.showAuthorizedSignature),
     createdBy: actorName,
   };
 

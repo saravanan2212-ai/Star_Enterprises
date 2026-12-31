@@ -183,6 +183,9 @@ export interface Invoice {
   reversedByBillNumber?: string;
   reversalReason?: string;
   notes?: string;
+  showAuthorizedSignature?: boolean;
+  signatureUrl?: string;
+  signatureText?: string;
   createdBy: string;
   isHistorical?: boolean;
   entrySource?: EntrySource;

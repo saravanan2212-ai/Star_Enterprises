@@ -345,7 +345,8 @@ test('Migration 003, default settings, and single-page A4 print layout match upg
   );
   assert.match(invoicePreview, /a4-invoice-sheet/);
   assert.match(invoicePreview, /invoice-signature-block/);
-  assert.match(invoicePreview, /Authorized Signatory/);
+  assert.match(invoicePreview, /Authorized Signature/);
+  assert.doesNotMatch(invoicePreview, /optional-signature-name"[\s\S]*?required/);
   assert.match(invoicePreview, /CGST/);
   assert.match(invoicePreview, /SGST/);
   assert.match(invoicePreview, /IGST/);
@@ -584,6 +585,24 @@ test('InvoicePrint layout includes exact green OUT, red IN, blue Previous Pendin
   assert.match(preview, /text-rose-700/); // Red IN cylinder numbers & heading
   assert.match(preview, /text-blue-700/); // Blue Previous Pending
 
+  // Signature visibility defaults hidden unless enabled for this invoice
+  assert.match(preview, /showSignatureSection\s*=\s*Boolean\(invoice\.showAuthorizedSignature\)/);
+  assert.match(preview, /\{showSignatureSection && \(\s*<div className="mt-4/);
+
+  const newBilling = fs.readFileSync(
+    path.join(root, 'src', 'pages', 'NewBillingPage.tsx'),
+    'utf8'
+  );
+  assert.match(newBilling, /Show Authorized Signature on Invoice/);
+
+  const mig004 = fs.readFileSync(
+    path.join(root, 'supabase', 'migrations', '004_invoice_signature_visibility.sql'),
+    'utf8'
+  );
+  assert.match(mig004, /show_authorized_signature boolean NOT NULL DEFAULT false/i);
+  assert.match(mig004, /REVOKE ALL ON FUNCTION public\.rpc_create_invoice\(jsonb\) FROM PUBLIC, anon;/i);
+  assert.match(mig004, /GRANT EXECUTE ON FUNCTION public\.rpc_create_invoice\(jsonb\) TO authenticated;/i);
+
   const cylSections = preview.slice(
     preview.indexOf('OUT – Full Cylinders Given To Customer'),
     preview.indexOf('Empty Cylinder Balance Summary')
@@ -684,9 +703,49 @@ test('getCustomerPreviousPendingBeforeInvoice calculates prior pending balance a
   state = inv2.state;
 
   assert.equal(getCustomerPreviousPendingBeforeInvoice(state, inv2.data), 1000);
-  // Preview before Bill 3 should show ₹1000 + ₹500 = ₹1500 total outstanding prior pending
+  assert.equal(inv1.data.showAuthorizedSignature, false);
+  assert.equal(inv2.data.showAuthorizedSignature, false);
+
+  // Invoice 3 with Show Authorized Signature enabled preserves its preference while old bills stay false
+  const c3 = addCylinder(
+    state,
+    { cylinderNumber: 'AR-03', type: 'Oxygen', cylinderSize: 'D', status: 'Full – Available' },
+    'Staff'
+  );
+  state = c3.state;
+  const inv3 = createInvoice(
+    state,
+    {
+      billDate: '2026-12-21',
+      customerId: custRes.data.id,
+      outLines: [
+        {
+          cylinderType: 'Oxygen',
+          cylinderSize: 'D',
+          quantity: 1,
+          pricePerCylinder: 600,
+          cylinderNumbers: ['AR-03'],
+        },
+      ],
+      inLines: [],
+      transportFee: 0,
+      otherCharges: 0,
+      discount: 0,
+      gstEnabled: false,
+      gstRate: 18,
+      gstMode: 'Intra-State (CGST + SGST)',
+      paymentMode: 'Cash',
+      amountPaid: 600,
+      showAuthorizedSignature: true,
+    },
+    'Staff'
+  );
+  assert.equal(inv3.ok, true);
+  assert.equal(inv3.data.showAuthorizedSignature, true);
+  assert.equal(inv1.data.showAuthorizedSignature, false);
+  // Preview before Bill 4 should show ₹1000 + ₹500 = ₹1500 total outstanding prior pending
   assert.equal(
-    getCustomerPreviousPendingBeforeInvoice(state, { ...inv2.data, id: 'PREVIEW' }),
+    getCustomerPreviousPendingBeforeInvoice(inv3.state, { ...inv3.data, id: 'PREVIEW' }),
     1500
   );
 });

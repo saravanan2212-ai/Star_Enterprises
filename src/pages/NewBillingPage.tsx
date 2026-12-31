@@ -150,6 +150,9 @@ export const NewBillingPage: React.FC = () => {
     savedDraft?.gstMode || state.settings.defaultGstMode
   );
   const [notes, setNotes] = useState<string>(savedDraft?.notes || '');
+  const [showAuthorizedSignature, setShowAuthorizedSignature] = useState<boolean>(
+    Boolean(savedDraft?.showAuthorizedSignature)
+  );
 
   // Step 4: Payment
   const [paymentMode, setPaymentMode] = useState<PaymentMode>(savedDraft?.paymentMode || 'Cash');
@@ -183,6 +186,7 @@ export const NewBillingPage: React.FC = () => {
           gstRate,
           gstMode,
           notes,
+          showAuthorizedSignature,
           paymentMode,
           amountPaid,
           paymentReference,
@@ -205,6 +209,7 @@ export const NewBillingPage: React.FC = () => {
     gstRate,
     gstMode,
     notes,
+    showAuthorizedSignature,
     paymentMode,
     amountPaid,
     paymentReference,
@@ -366,6 +371,7 @@ export const NewBillingPage: React.FC = () => {
       amountPaid: effectivePaid,
       paymentReference,
       notes,
+      showAuthorizedSignature,
     }),
     [
       billDate,
@@ -381,6 +387,7 @@ export const NewBillingPage: React.FC = () => {
       effectivePaid,
       paymentReference,
       notes,
+      showAuthorizedSignature,
     ]
   );
 
@@ -454,6 +461,7 @@ export const NewBillingPage: React.FC = () => {
           : 'Unpaid / Credit',
       status: 'Posted',
       notes,
+      showAuthorizedSignature,
       createdBy: 'Staff',
     };
   }, [
@@ -478,6 +486,7 @@ export const NewBillingPage: React.FC = () => {
     balanceDue,
     paymentMode,
     notes,
+    showAuthorizedSignature,
   ]);
 
   const handleSaveBill = async () => {
@@ -530,6 +539,7 @@ export const NewBillingPage: React.FC = () => {
     setAmountPaid(0);
     setPaymentReference('');
     setNotes('');
+    setShowAuthorizedSignature(false);
     setSubmitError('');
   };
 
@@ -1229,6 +1239,23 @@ export const NewBillingPage: React.FC = () => {
             onChange={(e) => setNotes(e.target.value)}
             placeholder="Delivery remarks or driver name..."
           />
+
+          <label className="flex items-center gap-2.5 p-3.5 rounded-xl bg-slate-50 border border-slate-200 cursor-pointer">
+            <input
+              type="checkbox"
+              checked={showAuthorizedSignature}
+              onChange={(e) => setShowAuthorizedSignature(e.target.checked)}
+              className="w-4 h-4 accent-[#0F2744] rounded"
+            />
+            <div>
+              <span className="text-sm font-bold text-slate-800 block">
+                Show Authorized Signature on Invoice
+              </span>
+              <span className="text-xs text-slate-500">
+                Optional: keep unchecked to hide the signature section on this invoice.
+              </span>
+            </div>
+          </label>
 
           <div className="p-5 rounded-xl bg-[#0F2744] text-white space-y-2 text-sm">
             <div className="flex justify-between text-slate-200">

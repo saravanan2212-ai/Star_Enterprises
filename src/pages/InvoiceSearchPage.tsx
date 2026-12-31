@@ -295,6 +295,7 @@ export const InvoiceSearchPage: React.FC = () => {
           </div>
 
           <InvoicePreview
+            key={selectedInvoice.id}
             invoice={selectedInvoice}
             settings={state.settings}
             previousPendingAmount={selectedInvoicePrevPending}
