@@ -14,7 +14,8 @@ import {
   updateSettings,
 } from '../src/services/erpService.ts';
 import { calculateGstBreakup, GST_RATE_PRESETS } from '../src/services/gstUtils.ts';
-import type { DatabaseState } from '../src/types/index.ts';
+import { getInvoiceDensityConfig } from '../src/utils/invoiceLayout.ts';
+import type { DatabaseState, Invoice } from '../src/types/index.ts';
 
 function makeBaseState(defaultGstRate = 18): DatabaseState {
   return {
@@ -587,7 +588,10 @@ test('InvoicePrint layout includes exact green OUT, red IN, blue Previous Pendin
 
   // Signature visibility defaults hidden unless enabled for this invoice
   assert.match(preview, /showSignatureSection\s*=\s*Boolean\(invoice\.showAuthorizedSignature\)/);
-  assert.match(preview, /\{showSignatureSection && \(\s*<div className="mt-4/);
+  assert.match(preview, /\{showSignatureSection \?/);
+  assert.match(indexCss, /min-height:\s*278mm/);
+  assert.match(indexCss, /data-density="airy"/);
+  assert.match(indexCss, /data-density="tight"/);
 
   const newBilling = fs.readFileSync(
     path.join(root, 'src', 'pages', 'NewBillingPage.tsx'),
@@ -748,4 +752,110 @@ test('getCustomerPreviousPendingBeforeInvoice calculates prior pending balance a
     getCustomerPreviousPendingBeforeInvoice(inv3.state, { ...inv3.data, id: 'PREVIEW' }),
     1500
   );
+});
+
+test('getInvoiceDensityConfig adapts spacing dynamically from small airy bills to large tight bills', () => {
+  const baseInv: Invoice = {
+    id: 'INV-DENS',
+    billNumber: 'SE-2026-0001',
+    billDate: '2026-12-31',
+    createdAt: '2026-12-31T10:00:00',
+    customerId: 'CUST-1001',
+    customerName: 'Sri Murugan Workshop',
+    customerMobile: '9876543210',
+    customerAddress: 'Cheyyar',
+    customerType: 'Commercial',
+    outLines: [
+      {
+        id: 'ol-1',
+        cylinderType: 'Oxygen',
+        cylinderSize: 'D',
+        quantity: 2,
+        pricePerCylinder: 650,
+        cylinderNumbers: ['OX-101', 'OX-102'],
+        lineTotal: 1300,
+      },
+    ],
+    inLines: [],
+    allOutCylinderNumbers: ['OX-101', 'OX-102'],
+    allInCylinderNumbers: [],
+    emptyBalances: [
+      {
+        cylinderType: 'Oxygen',
+        cylinderSize: 'D',
+        previousPending: 0,
+        fullOutQty: 2,
+        emptyInQty: 0,
+        currentPending: 2,
+      },
+    ],
+    totalPreviousPendingEmpty: 0,
+    totalCurrentPendingEmpty: 2,
+    subtotal: 1300,
+    transportFee: 100,
+    otherCharges: 0,
+    discount: 0,
+    gstEnabled: false,
+    gstRate: 18,
+    gstMode: 'Intra-State (CGST + SGST)',
+    cgstAmount: 0,
+    sgstAmount: 0,
+    igstAmount: 0,
+    totalGstAmount: 0,
+    grandTotal: 1400,
+    amountPaid: 1400,
+    balanceDue: 0,
+    paymentMode: 'Cash',
+    paymentStatus: 'Paid',
+    status: 'Posted',
+    createdBy: 'Staff',
+    showAuthorizedSignature: false,
+  };
+
+  assert.equal(getInvoiceDensityConfig(baseInv).density, 'airy');
+
+  const mediumOut = Array.from({ length: 12 }, (_, i) => `OX-${200 + i}`);
+  const mediumIn = Array.from({ length: 6 }, (_, i) => `CO-${300 + i}`);
+  const mediumInv: Invoice = {
+    ...baseInv,
+    outLines: [
+      { ...baseInv.outLines[0], quantity: 12, cylinderNumbers: mediumOut, lineTotal: 7800 },
+      { id: 'ol-2', cylinderType: 'Carbon Dioxide', cylinderSize: 'B', quantity: 2, pricePerCylinder: 500, cylinderNumbers: ['C-1', 'C-2'], lineTotal: 1000 },
+    ],
+    inLines: [
+      { id: 'il-1', cylinderType: 'Carbon Dioxide', cylinderSize: 'B', quantity: 6, cylinderNumbers: mediumIn },
+    ],
+    allOutCylinderNumbers: [...mediumOut, 'C-1', 'C-2'],
+    allInCylinderNumbers: mediumIn,
+    gstEnabled: true,
+    showAuthorizedSignature: true,
+  };
+  assert.equal(getInvoiceDensityConfig(mediumInv).density, 'standard');
+
+  const largeOut = Array.from({ length: 34 }, (_, i) => `OX-${1000 + i}`);
+  const largeIn = Array.from({ length: 16 }, (_, i) => `IN-${2000 + i}`);
+  const largeInv: Invoice = {
+    ...mediumInv,
+    customerName: 'Sri Mahalakshmi Industrial Engineering & Fabrication Enterprises Private Limited',
+    customerAddress:
+      'Plot No. 48/B, SIDCO Industrial Estate Phase II, Vandavasi High Road, Cheyyar, Thiruvannamalai District, Tamil Nadu - 604407',
+    notes: 'Deliver both morning and afternoon batch cylinders to Gate 2 and collect returned empty shells with gate pass.',
+    outLines: [
+      { id: 'ol-1', cylinderType: 'Oxygen', cylinderSize: 'D', quantity: 14, pricePerCylinder: 650, cylinderNumbers: largeOut.slice(0, 14), lineTotal: 9100 },
+      { id: 'ol-2', cylinderType: 'Carbon Dioxide', cylinderSize: 'B', quantity: 10, pricePerCylinder: 500, cylinderNumbers: largeOut.slice(14, 24), lineTotal: 5000 },
+      { id: 'ol-3', cylinderType: 'Nitrogen', cylinderSize: 'D', quantity: 10, pricePerCylinder: 700, cylinderNumbers: largeOut.slice(24, 34), lineTotal: 7000 },
+    ],
+    inLines: [
+      { id: 'il-1', cylinderType: 'Oxygen', cylinderSize: 'D', quantity: 8, cylinderNumbers: largeIn.slice(0, 8) },
+      { id: 'il-2', cylinderType: 'Carbon Dioxide', cylinderSize: 'B', quantity: 8, cylinderNumbers: largeIn.slice(8, 16) },
+    ],
+    emptyBalances: [
+      { cylinderType: 'Oxygen', cylinderSize: 'D', previousPending: 4, fullOutQty: 14, emptyInQty: 8, currentPending: 10 },
+      { cylinderType: 'Carbon Dioxide', cylinderSize: 'B', previousPending: 2, fullOutQty: 10, emptyInQty: 8, currentPending: 4 },
+      { cylinderType: 'Nitrogen', cylinderSize: 'D', previousPending: 0, fullOutQty: 10, emptyInQty: 0, currentPending: 10 },
+    ],
+    allOutCylinderNumbers: largeOut,
+    allInCylinderNumbers: largeIn,
+  };
+  assert.equal(getInvoiceDensityConfig(largeInv).density, 'tight');
 });

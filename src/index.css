@@ -63,24 +63,92 @@
     border-radius: 0 !important;
   }
 
+  /* Full-page A4 Portrait Sheet (210mm x 297mm with 8mm margins -> 281mm usable height) */
   .a4-invoice-sheet {
+    display: flex !important;
+    flex-direction: column !important;
+    justify-content: space-between !important;
     width: 100% !important;
     max-width: 100% !important;
-    font-size: 10px !important;
-    line-height: 1.24 !important;
+    min-height: 278mm !important;
+    max-height: 280mm !important;
+    box-sizing: border-box !important;
     print-color-adjust: exact !important;
     -webkit-print-color-adjust: exact !important;
     page-break-inside: avoid;
     break-inside: avoid;
   }
 
-  .a4-invoice-sheet table th,
-  .a4-invoice-sheet table td {
-    padding: 2.5px 5px !important;
-    font-size: 9.5px !important;
-    line-height: 1.22 !important;
+  .a4-invoice-sheet .invoice-middle-band {
+    flex: 1 1 auto !important;
+    display: flex !important;
+    flex-direction: column !important;
   }
 
+  /* Dynamic density tiers */
+  .a4-invoice-sheet[data-density="airy"] {
+    font-size: 12px !important;
+    line-height: 1.4 !important;
+    gap: 14px !important;
+  }
+  .a4-invoice-sheet[data-density="airy"] .invoice-middle-band {
+    gap: 16px !important;
+    justify-content: space-evenly !important;
+  }
+  .a4-invoice-sheet[data-density="airy"] table th,
+  .a4-invoice-sheet[data-density="airy"] table td {
+    padding: 7px 10px !important;
+    font-size: 11px !important;
+    line-height: 1.35 !important;
+  }
+
+  .a4-invoice-sheet[data-density="standard"] {
+    font-size: 11px !important;
+    line-height: 1.32 !important;
+    gap: 10px !important;
+  }
+  .a4-invoice-sheet[data-density="standard"] .invoice-middle-band {
+    gap: 10px !important;
+    justify-content: space-evenly !important;
+  }
+  .a4-invoice-sheet[data-density="standard"] table th,
+  .a4-invoice-sheet[data-density="standard"] table td {
+    padding: 5px 8px !important;
+    font-size: 10.5px !important;
+    line-height: 1.3 !important;
+  }
+
+  .a4-invoice-sheet[data-density="compact"] {
+    font-size: 10px !important;
+    line-height: 1.24 !important;
+    gap: 6px !important;
+  }
+  .a4-invoice-sheet[data-density="compact"] .invoice-middle-band {
+    gap: 7px !important;
+  }
+  .a4-invoice-sheet[data-density="compact"] table th,
+  .a4-invoice-sheet[data-density="compact"] table td {
+    padding: 3.5px 6px !important;
+    font-size: 9.5px !important;
+    line-height: 1.24 !important;
+  }
+
+  .a4-invoice-sheet[data-density="tight"] {
+    font-size: 9.2px !important;
+    line-height: 1.18 !important;
+    gap: 4px !important;
+  }
+  .a4-invoice-sheet[data-density="tight"] .invoice-middle-band {
+    gap: 5px !important;
+  }
+  .a4-invoice-sheet[data-density="tight"] table th,
+  .a4-invoice-sheet[data-density="tight"] table td {
+    padding: 2px 5px !important;
+    font-size: 8.8px !important;
+    line-height: 1.18 !important;
+  }
+
+  .invoice-bottom-band,
   .invoice-signature-block {
     break-inside: avoid;
     page-break-inside: avoid;
@@ -88,6 +156,6 @@
 
   @page {
     size: A4 portrait;
-    margin: 6mm 7mm;
+    margin: 8mm;
   }
 }
